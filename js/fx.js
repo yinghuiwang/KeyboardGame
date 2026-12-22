@@ -1,0 +1,488 @@
+/* fx.js —— 纯表现层(02 第 6 章):粒子、飘分、刀口亮线、彗星尾巴、连击/暴击文字、字幕、
+ * 联想词气泡、气浪、柔光、边缘晕影、画面晃动。不影响任何判定。 */
+(function () {
+  'use strict';
+  var KG = window.KG = window.KG || {};
+  var U = KG.U, CFG = KG.CFG, SP = KG.sprites;
+  var C = CFG.C, DEG = Math.PI / 180;
+
+  KG.reduced = function () {
+    var v = KG.store.data.settings.reduceMotion;
+    if (v === 'on') return true;
+    if (v === 'off') return false;
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  };
+
+  var P = [];            // 粒子
+  var floats = [], flashes = [], rings = [], glows = [], bubbles = [];
+  var shake = null, vignette = null, subtitle = null, crit = null;
+  var combo = { n: 0, shownAt: -9, bumpAt: -9, endAt: -9, endN: 0, visible: false };
+  var mcv = document.createElement('canvas'), mctx = mcv.getContext('2d');
+
+  var fx = KG.fx = {
+    count: function () { return P.length; },
+    reset: function () {
+      P.length = 0; floats.length = 0; flashes.length = 0; rings.length = 0; glows.length = 0; bubbles.length = 0;
+      shake = null; vignette = null; subtitle = null; crit = null;
+      combo.n = 0; combo.visible = false; combo.endAt = -9;
+    },
+    n: function (base, reducedN) {
+      return KG.reduced() ? (reducedN !== undefined ? reducedN : Math.ceil(base * 0.4)) : base;
+    }
+  };
+
+  function add(p) {
+    if (P.length >= CFG.MAX_PARTICLES) P.shift();      // 超出上限丢最老的
+    p.age = 0; P.push(p);
+  }
+  function budget(n) {                                   // 接近上限时按比例削减
+    var room = CFG.MAX_PARTICLES - P.length;
+    if (room >= n * 2) return n;
+    return Math.max(1, Math.round(n * Math.max(0.25, room / (n * 2))));
+  }
+
+  fx.sparks = function (x, y, col) {
+    var n = budget(fx.n(6, 2));
+    for (var i = 0; i < n; i++) {
+      var a = -Math.PI / 2 + U.rand(-50, 50) * DEG, v = U.rand(120, 260);
+      add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0.6, life: U.rand(0.3, 0.45), r: U.rand(2, 4), color: i % 2 ? col.main : col.light, shape: 'c' });
+    }
+  };
+  fx.juice = function (x, y, nx, ny, count, col) {
+    var n = budget(fx.n(count));
+    for (var i = 0; i < n; i++) {
+      var side = i % 2 ? 1 : -1, base = Math.atan2(ny * side, nx * side) + U.rand(-60, 60) * DEG, v = U.rand(120, 360);
+      var r = Math.random();
+      add({ x: x, y: y, vx: Math.cos(base) * v, vy: Math.sin(base) * v, gk: 1, life: U.rand(0.4, 0.65), r: U.rand(3, 7), color: r < 0.6 ? col.main : (r < 0.9 ? col.light : C.cream), shape: 'c' });
+    }
+  };
+  fx.stars = function (x, y, count, colors, v0, v1, R0, R1, life0, life1, gk, spin) {
+    if (count <= 0) return;
+    var n = budget(count);
+    for (var i = 0; i < n; i++) {
+      var a = U.rand(0, Math.PI * 2), v = U.rand(v0, v1);
+      add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: gk, life: U.rand(life0, life1), r: U.rand(R0, R1), color: typeof colors === 'string' ? colors : U.pick(colors), shape: 's', rot: U.rand(0, 6), vr: (spin || 180) * DEG });
+    }
+  };
+  fx.powder = function (x, y, col, big) {
+    var n = budget(big ? fx.n(18, 6) : fx.n(8, 3));
+    for (var i = 0; i < n; i++) {
+      var a = U.rand(0, Math.PI * 2), v = big ? U.rand(40, 170) : U.rand(30, 100), r = Math.random();
+      add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0.35, life: U.rand(0.5, 0.85), r: (big && i < 4) ? 5 : U.rand(2, 4.5), color: r < 0.5 ? col.main : (r < 0.8 ? col.light : C.cream), shape: (big && i < 4) ? 's' : 'c', rot: 0, vr: 3 });
+    }
+  };
+  fx.missDust = function (x) {
+    var n = budget(fx.n(6));
+    for (var i = 0; i < n; i++) {
+      var a = -Math.PI / 2 + U.rand(-40, 40) * DEG, v = U.rand(80, 160);
+      add({ x: x, y: CFG.H - 4, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0.3, life: 0.4, r: U.rand(3, 5), color: C.skyText2, shape: 'c' });
+    }
+  };
+  fx.puff = function (x, y, small) {
+    var red = KG.reduced();
+    var n = small ? 4 : (red ? 4 : 8), i, a, v;
+    for (i = 0; i < n; i++) {
+      a = U.rand(0, Math.PI * 2); v = U.rand(60, 140);
+      add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0, life: U.rand(0.55, 0.7), r: U.rand(18, 26) * (small ? 0.6 : 1), color: U.pick(C.smoke), shape: 'smoke', drag: 0.2 });
+    }
+    if (small) return;
+    for (i = 0; i < 8; i++) {
+      a = i * Math.PI / 4; v = U.rand(220, 380);
+      add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 1, life: 0.6, r: 6, color: C.bombLine, shape: 'stick', rot: a, vr: 6.28 });
+    }
+    floats.push({ kind: 'puff', x: x, y: y, age: 0, dur: 0.72 });
+    if (!red) {
+      fx.shake(6, 0.22, 4);
+      rings.push({ x: x, y: y, age: 0, dur: 0.4 });
+    }
+  };
+  fx.stardust = function (x, y) {
+    if (KG.reduced() || P.length > CFG.MAX_PARTICLES - 40) return;
+    var a = U.rand(0, Math.PI * 2), v = U.rand(20, 60);
+    add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0.2, life: 0.35, r: U.rand(1.5, 3), color: U.pick(C.trail), shape: 'c' });
+  };
+
+  fx.score = function (x, y, n, col) {
+    floats.push({ kind: 'score', x: x, y: y - 20, text: '+' + n, size: n <= 1 ? 20 : Math.min(22 + n, 40), color: col.light, a0: n <= 1 ? 0.7 : 1, age: 0, dur: 0.65 });
+    if (floats.length > 40) floats.shift();
+  };
+  fx.flash = function (x0, y0, x1, y1, col) {
+    var dx = x1 - x0, dy = y1 - y0, l = Math.sqrt(dx * dx + dy * dy) || 1;
+    dx /= l; dy /= l;
+    flashes.push({ x0: x0 - dx * 12, y0: y0 - dy * 12, x1: x1 + dx * 12, y1: y1 + dy * 12, color: col.light, age: 0 });
+  };
+  fx.shake = function (amp, dur, cycles) {
+    if (KG.reduced()) return;
+    shake = { amp: amp, dur: dur, cycles: cycles, age: 0 };
+  };
+  fx.shakeOffset = function () {
+    if (!shake) return { x: 0, y: 0 };
+    var t = shake.age / shake.dur, k = (1 - t) * shake.amp;
+    return { x: Math.sin(t * Math.PI * 2 * shake.cycles) * k, y: Math.cos(t * Math.PI * 2 * shake.cycles * 0.7) * k * 0.5 };
+  };
+  fx.vignette = function () { if (!KG.reduced()) vignette = { age: 0 }; };
+  fx.subtitle = function (text, color) { subtitle = { text: text, color: color, age: 0 }; };
+  fx.clearSubtitle = function () { subtitle = null; };
+
+  fx.crit = function (x, y) {
+    var red = KG.reduced();
+    // 大字避开正在显示的联想词气泡
+    var cands = [[640, 300], [640, 360], [400, 300], [880, 300], [400, 360], [880, 360], [330, 250], [950, 250]], pos = cands[0], best = 1e18;
+    for (var ci = 0; ci < cands.length; ci++) {
+      var ov = overlapSum({ x0: cands[ci][0] - CRIT_W / 2, y0: cands[ci][1] - 80, x1: cands[ci][0] + CRIT_W / 2, y1: cands[ci][1] + 115 }, bubbleRects());
+      if (ov < best) { best = ov; pos = cands[ci]; }
+      if (ov === 0) break;
+    }
+    crit = { age: 0, x: pos[0], y: pos[1] };
+    fx.stars(x, y, red ? 8 : 24, C.critStars, 200, 480, 6, 12, 0.6, 0.9, 0.5, 240);
+    glows.push({ x: x, y: y, age: 0, max: red ? 0.15 : 0.28 });
+    fx.shake(4, 0.15, 3);
+  };
+
+  /* 连击显示状态由 game 驱动 */
+  fx.comboSet = function (n) {
+    var now = U.now();
+    if (n >= CFG.SCORE.COMBO_SHOW) {
+      if (!combo.visible) { combo.visible = true; combo.shownAt = now; }
+      else if (now - combo.bumpAt > 0.08) combo.bumpAt = now;
+      if (CFG.SCORE.COMBO_TIERS.indexOf(n) > 0 && !KG.reduced()) {
+        fx.stars(640, fx.comboY, 8, comboColor(n), 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
+      }
+      combo.n = n;
+    } else if (combo.visible) {
+      combo.visible = false; combo.endAt = now; combo.endN = combo.n; combo.n = 0;
+    }
+  };
+  fx.comboY = 150;
+  function comboColor(n) { return n >= 20 ? C.combo[3] : (n >= 10 ? C.combo[2] : (n >= 6 ? C.combo[1] : C.combo[0])); }
+
+  /* ---------- 联想词气泡(认字是目的:气泡画在最上层,互不重叠,并与连击、暴击文字互相避让) ---------- */
+  var CRIT_W = 400, DRIFT = 40;
+  function sweptRect(b) {                    // 气泡从出现到消失扫过的区域
+    return { x0: b.tx - b.w / 2 - 6, y0: b.ty - b.h / 2 - DRIFT - 6, x1: b.tx + b.w / 2 + 6, y1: b.ty + b.h / 2 + 6 };
+  }
+  function bubbleRects() {
+    var out = [];
+    for (var i = 0; i < bubbles.length; i++) if (bubbles[i].kill < 0) out.push(sweptRect(bubbles[i]));
+    return out;
+  }
+  function overlapSum(r, list) {
+    var sum = 0;
+    for (var i = 0; i < list.length; i++) {
+      var q = list[i], w = Math.min(r.x1, q.x1) - Math.max(r.x0, q.x0), h = Math.min(r.y1, q.y1) - Math.max(r.y0, q.y0);
+      if (w > 0 && h > 0) sum += w * h;
+    }
+    return sum;
+  }
+  function placeBubble(b, x, y) {
+    var obs = bubbleRects();
+    obs.push({ x0: 640 - 190, y0: fx.comboY - 48, x1: 640 + 190, y1: fx.comboY + 56 });       // "连击 ×N"的固定区域
+    obs.push({ x0: 0, y0: 84, x1: 276, y1: 168 });                                             // 左上"新发现"提示条的位置
+    if (crit) obs.push({ x0: crit.x - CRIT_W / 2, y0: crit.y - 80, x1: crit.x + CRIT_W / 2, y1: crit.y + 115 });
+    var xMin = 16 + b.w / 2, xMax = CFG.W - 16 - b.w / 2, yMin = 90 + b.h / 2 + DRIFT, yMax = 460 - b.h / 2;
+    var wx = U.clamp(x, xMin, xMax), wy = U.clamp(y - 80, yMin, yMax);
+    var best = null, bestCost = 1e18;
+    for (var cy = yMin; cy <= yMax + 0.1; cy += 22) {
+      for (var cx = xMin; cx <= xMax + 0.1; cx += 44) {
+        b.tx = cx; b.ty = cy;
+        var ov = overlapSum(sweptRect(b), obs);
+        var d = Math.abs(cx - wx) + Math.abs(cy - wy) * 1.3;
+        var cost = ov * 1000 + d;
+        if (cost < bestCost) { bestCost = cost; best = [cx, cy]; }
+      }
+    }
+    b.tx = wx; b.ty = wy;
+    if (overlapSum(sweptRect(b), obs) > 0 && best) { b.tx = best[0]; b.ty = best[1]; }
+  }
+
+  fx.debugBubbles = function () { return bubbles.filter(function (q) { return q.kill < 0; }).map(sweptRect); };
+  fx.word = function (spec, x, y) {
+    var W = (KG.WORDS || {})[spec.id];
+    if (!W) return;
+    var deep = U.mix(spec.color.main, spec.color.dark, 0.5);
+    var b = { spec: spec, W: W, deep: deep, sx: x, sy: y, age: 0, dur: CFG.WORD.STAY, kill: -1 };
+    if (spec.letter) {
+      mctx.font = SP.font(44, 'num'); var w1 = mctx.measureText(spec.char).width;
+      mctx.font = SP.font(36, 'num'); var w2 = mctx.measureText(spec.char.toLowerCase()).width;
+      mctx.font = SP.font(28, 'num'); var w3 = mctx.measureText(W.en).width;
+      mctx.font = SP.font(20, 'ui'); var w4 = mctx.measureText(W.zh).width;
+      b.cols = [w1, w2, Math.max(w3, w4)];
+      b.w = Math.max(220, w1 + 6 + w2 + 14 + 52 + 12 + Math.max(w3, w4) + 48);
+      b.h = 84;
+    } else {
+      var cnt = W.count === undefined ? Number(spec.char) : W.count;
+      var row1 = cnt === 0 ? 1 : Math.min(cnt, 5), rows = cnt > 5 ? 2 : 1;
+      b.cnt = cnt;
+      b.gridW = cnt === 0 ? 44 : row1 * 36 - 6; b.gridH = cnt === 0 ? 44 : rows * 34 + (rows - 1) * 8;
+      b.label = spec.char + ' ' + W.zh + ' ' + W.en;
+      mctx.font = SP.font(56, 'num'); b.dw = mctx.measureText(spec.char).width;
+      mctx.font = SP.font(20, 'ui'); var lw = mctx.measureText(b.label).width;
+      b.rw = Math.max(b.gridW, lw);
+      b.w = b.dw + 16 + b.rw + 48; b.h = Math.max(56, b.gridH + 6 + 24) + 28;
+    }
+    var live = bubbles.filter(function (q) { return q.kill < 0; });
+    if (live.length >= CFG.WORD.MAX) live[0].kill = 0;
+    placeBubble(b, x, y);
+    bubbles.push(b);
+  };
+
+  /* ---------- 更新 ---------- */
+  fx.update = function (dt, g) {
+    var i, p;
+    for (i = P.length - 1; i >= 0; i--) {
+      p = P[i]; p.age += dt;
+      if (p.age >= p.life) { P.splice(i, 1); continue; }
+      p.vy += g * p.gk * dt;
+      if (p.drag) { var k = Math.pow(p.drag, dt); p.vx *= k; p.vy *= k; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.vr) p.rot += p.vr * dt;
+    }
+    for (i = floats.length - 1; i >= 0; i--) { floats[i].age += dt; if (floats[i].age >= floats[i].dur) floats.splice(i, 1); }
+    for (i = flashes.length - 1; i >= 0; i--) { flashes[i].age += dt; if (flashes[i].age >= 0.15) flashes.splice(i, 1); }
+    for (i = rings.length - 1; i >= 0; i--) { rings[i].age += dt; if (rings[i].age >= rings[i].dur) rings.splice(i, 1); }
+    for (i = glows.length - 1; i >= 0; i--) { glows[i].age += dt; if (glows[i].age >= 0.6) glows.splice(i, 1); }
+    for (i = bubbles.length - 1; i >= 0; i--) {
+      var b = bubbles[i]; b.age += dt;
+      if (b.kill >= 0) { b.kill += dt; if (b.kill >= 0.12) { bubbles.splice(i, 1); continue; } }
+      if (b.age >= b.dur) bubbles.splice(i, 1);
+    }
+    if (shake) { shake.age += dt; if (shake.age >= shake.dur) shake = null; }
+    if (vignette) { vignette.age += dt; if (vignette.age >= 0.57) vignette = null; }
+    if (subtitle) { subtitle.age += dt; if (subtitle.age >= CFG.SUBTITLE_TIME + 0.15) subtitle = null; }
+    if (crit) { crit.age += dt; if (crit.age >= 1.1) crit = null; }
+  };
+
+  /* ---------- 绘制 ---------- */
+  fx.drawSubtitle = function (ctx) {
+    if (!subtitle) return;
+    var s = subtitle, a = Math.min(1, s.age / 0.15), out = s.age - CFG.SUBTITLE_TIME;
+    if (out > 0) a = Math.max(0, 1 - out / 0.15);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = SP.font(26, 'ui'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    var tw = ctx.measureText(s.text).width, w = tw + 40 + 26, x = 640 - w / 2, y = 440 - 22 + (1 - Math.min(1, s.age / 0.15)) * 8;
+    U.rr(ctx, x, y, w, 44, 22); ctx.fillStyle = 'rgba(20,23,61,0.7)'; ctx.fill();
+    ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(x + 25, y + 22, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFFFFF'; ctx.fillText(s.text, x + 44, y + 23);
+    ctx.restore();
+  };
+
+  fx.drawParticles = function (ctx) {
+    var i, p, t, a, r;
+    for (i = 0; i < glows.length; i++) {
+      var g = glows[i]; t = g.age;
+      var rad = 240 * U.clamp(t / 0.3, 0, 1), al = t < 0.3 ? g.max : g.max * (1 - (t - 0.3) / 0.3);
+      if (rad > 1) {
+        var gr = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, rad);
+        gr.addColorStop(0, 'rgba(255,243,176,' + al + ')'); gr.addColorStop(1, 'rgba(255,243,176,0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(g.x, g.y, rad, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    for (i = 0; i < rings.length; i++) {
+      var rg = rings[i]; t = U.ease.outCubic(rg.age / rg.dur);
+      ctx.globalAlpha = 0.5 * (1 - t); ctx.lineWidth = 8 - 6 * t; ctx.strokeStyle = '#D7CBFF';
+      ctx.beginPath(); ctx.arc(rg.x, rg.y, 320 * t, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+    for (i = 0; i < flashes.length; i++) {
+      var f = flashes[i]; t = U.ease.outCubic(f.age / 0.15);
+      ctx.globalAlpha = 0.9 * (1 - t); ctx.lineWidth = Math.max(0.5, 8 * (1 - t)); ctx.strokeStyle = f.color;
+      ctx.beginPath(); ctx.moveTo(f.x0, f.y0); ctx.lineTo(f.x1, f.y1); ctx.stroke();
+    }
+    for (i = 0; i < P.length; i++) {
+      p = P[i]; t = p.age / p.life;
+      if (p.shape === 'smoke') {
+        ctx.globalAlpha = 0.85 * (1 - t); ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + 1.4 * Math.min(1, p.age / 0.55)), 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
+      a = 1 - t; r = p.r * (1 - 0.6 * t);
+      ctx.globalAlpha = a;
+      if (p.shape === 'c') {
+        ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+      } else if (p.shape === 's') {
+        ctx.fillStyle = p.color; U.star4(ctx, p.x, p.y, r, r * 0.44, p.rot); ctx.fill();
+      } else {
+        ctx.strokeStyle = p.color; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(p.x - Math.cos(p.rot) * 6, p.y - Math.sin(p.rot) * 6); ctx.lineTo(p.x + Math.cos(p.rot) * 6, p.y + Math.sin(p.rot) * 6); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  function strokeFill(ctx, text, x, y, fill, stroke, lw) {
+    ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.strokeText(text, x, y);
+    ctx.fillStyle = fill; ctx.fillText(text, x, y);
+  }
+  fx.strokeFill = strokeFill;
+
+  fx.drawBubbles = function (ctx) {
+    var red = KG.reduced();
+    for (var i = 0; i < bubbles.length; i++) {
+      var b = bubbles[i], t = b.age, a = 1, sc = 1, x = b.tx, y = b.ty;
+      if (red) {
+        a = Math.min(1, t / 0.15, (b.dur - t) / 0.15);
+      } else {
+        if (t < 0.16) { var e = U.ease.outCubic(t / 0.16); sc = 1.1 * e; x = U.lerp(b.sx, b.tx, e); y = U.lerp(b.sy, b.ty, e); }
+        else if (t < 0.25) sc = 1.1 - 0.1 * (t - 0.16) / 0.09;
+        y -= DRIFT * (t / b.dur);
+        if (t > b.dur - 0.3) { var q = (b.dur - t) / 0.3; a = q; sc = 0.9 + 0.1 * q; }
+      }
+      if (b.kill >= 0) a *= Math.max(0, 1 - b.kill / 0.12);
+      if (a <= 0 || sc <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = a; ctx.translate(x, y); ctx.scale(sc, sc);
+      U.rr(ctx, -b.w / 2, -b.h / 2, b.w, b.h, b.spec.letter ? 42 : 28);
+      ctx.fillStyle = 'rgba(255,248,236,0.95)'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = b.spec.color.main; ctx.stroke();
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      var cx = -b.w / 2 + 24;
+      if (b.spec.letter) {
+        ctx.fillStyle = b.deep; ctx.font = SP.font(44, 'num'); ctx.fillText(b.spec.char, cx, 2); cx += b.cols[0] + 6;
+        ctx.font = SP.font(36, 'num'); ctx.fillText(b.spec.char.toLowerCase(), cx, 4); cx += b.cols[1] + 14;
+        ctx.font = '48px ' + SP.EMOJI; ctx.fillStyle = '#000'; ctx.fillText(b.W.emoji, cx, 4); cx += 52 + 12;
+        ctx.font = SP.font(28, 'num');
+        var word = b.W.en, mark = b.W.mark === undefined ? 0 : b.W.mark, wx = cx;
+        for (var k = 0; k < word.length; k++) {
+          ctx.fillStyle = k === mark ? b.deep : C.text;
+          ctx.fillText(word[k], wx, -13); wx += ctx.measureText(word[k]).width;
+        }
+        ctx.font = SP.font(20, 'ui'); ctx.fillStyle = C.text2; ctx.fillText(b.W.zh, cx, 20);
+      } else {
+        ctx.fillStyle = b.deep; ctx.font = SP.font(56, 'num'); ctx.fillText(b.spec.char, cx, 3); cx += b.dw + 16;
+        var top = -b.h / 2 + 14;
+        if (b.cnt === 0) {
+          ctx.lineWidth = 5; ctx.strokeStyle = '#8A8FB5'; ctx.beginPath(); ctx.arc(cx + 22, top + 22, 19.5, 0, Math.PI * 2); ctx.stroke();
+        } else {
+          ctx.font = '30px ' + SP.EMOJI; ctx.fillStyle = '#000';
+          for (var n = 0; n < b.cnt; n++) {
+            var row = n < 5 ? 0 : 1, colI = n < 5 ? n : n - 5;
+            ctx.fillText(b.W.emoji, cx + colI * 36, top + 17 + row * 42);
+          }
+        }
+        ctx.font = SP.font(20, 'ui'); ctx.fillStyle = C.text2; ctx.fillText(b.label, cx, b.h / 2 - 14 - 10);
+      }
+      ctx.restore();
+    }
+  };
+
+  fx.drawTexts = function (ctx, opts) {
+    var i, t, now = U.now(), red = KG.reduced();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // 飘分与拟声字
+    for (i = 0; i < floats.length; i++) {
+      var f = floats[i]; t = f.age / f.dur;
+      ctx.save();
+      if (f.kind === 'score') {
+        if (opts.hideScore) { ctx.restore(); continue; }
+        ctx.globalAlpha = f.a0 * (1 - t);
+        ctx.font = SP.font(f.size, 'num');
+        strokeFill(ctx, f.text, f.x, f.y - 44 * U.ease.outCubic(t), f.color, C.ink, 4);
+      } else {
+        var sc = f.age < 0.13 ? 0.4 + 0.7 * (f.age / 0.13) : (f.age < 0.22 ? 1.1 - 0.1 * (f.age - 0.13) / 0.09 : 1);
+        ctx.globalAlpha = f.age > 0.52 ? Math.max(0, 1 - (f.age - 0.52) / 0.2) : 1;
+        ctx.translate(f.x, f.y); ctx.rotate(-8 * DEG); ctx.scale(sc, sc);
+        ctx.font = SP.font(72, 'cjk');
+        strokeFill(ctx, '噗！', 0, 0, C.cream, '#6B5B95', 12);
+      }
+      ctx.restore();
+    }
+    // 连击
+    var cy = fx.comboY;
+    if (combo.visible || now - combo.endAt < 0.3) {
+      var n = combo.visible ? combo.n : combo.endN, col = comboColor(n), a = 1, sc2 = 1, dy = 0;
+      if (combo.visible) {
+        var ts = now - combo.shownAt, tb = now - combo.bumpAt;
+        if (!red) {
+          if (ts < 0.2) { sc2 = 0.5 + 0.5 * U.ease.outBack(ts / 0.2); a = Math.min(1, ts / 0.1); }
+          else if (tb < 0.06) sc2 = 1 + 0.35 * (tb / 0.06);
+          else if (tb < 0.16) sc2 = 1.35 - 0.35 * U.ease.outBack((tb - 0.06) / 0.1);
+        }
+      } else {
+        var te = (now - combo.endAt) / 0.3; a = 1 - te; dy = -14 * U.ease.inQuad(te);
+      }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, a); ctx.translate(640, cy + dy); ctx.scale(sc2, sc2);
+      ctx.font = SP.font(40, 'cjk'); var w1 = ctx.measureText('连击 ').width;
+      ctx.font = SP.font(56, 'num'); var w2 = ctx.measureText('×' + n).width;
+      var x0 = -(w1 + w2) / 2;
+      ctx.textAlign = 'left';
+      ctx.font = SP.font(40, 'cjk'); strokeFill(ctx, '连击 ', x0, 2, col, C.ink, 10);
+      ctx.font = SP.font(56, 'num'); strokeFill(ctx, '×' + n, x0 + w1, 0, col, C.ink, 10);
+      if (combo.visible && opts.comboFrac !== undefined) {
+        U.rr(ctx, -60, 38, 120, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fill();
+        var fw = 120 * U.clamp(opts.comboFrac, 0, 1);
+        if (fw > 1) { U.rr(ctx, -60, 38, fw, 6, 3); ctx.fillStyle = col; ctx.fill(); }
+      }
+      ctx.restore();
+    }
+    // 暴击
+    if (crit) {
+      t = crit.age;
+      var s3 = 1, a3 = 1, oy = 0;
+      if (red) { a3 = Math.min(1, t / 0.15, (1.1 - t) / 0.15); }
+      else {
+        if (t < 0.18) s3 = 0.3 + 0.85 * U.ease.outCubic(t / 0.18);
+        else if (t < 0.3) s3 = 1.15 - 0.15 * U.ease.inOutSine((t - 0.18) / 0.12);
+        a3 = Math.min(1, t / 0.1);
+        if (t > 0.3 && t <= 0.8) oy = Math.sin((t - 0.3) * Math.PI * 4) * 4;
+        if (t > 0.8) { var q = (t - 0.8) / 0.3; a3 = 1 - q; oy = -24 * U.ease.inQuad(q); }
+      }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, a3); ctx.translate(crit.x, crit.y + oy); ctx.rotate(-6 * DEG); ctx.scale(s3, s3);
+      ctx.textAlign = 'center';
+      ctx.font = SP.font(120, 'cjk'); ctx.lineJoin = 'round';
+      ctx.lineWidth = 22; ctx.strokeStyle = C.ink; ctx.strokeText('暴击！', 0, 0);
+      ctx.lineWidth = 10; ctx.strokeStyle = C.cream; ctx.strokeText('暴击！', 0, 0);
+      var g = ctx.createLinearGradient(0, -60, 0, 60); g.addColorStop(0, '#FFF3B0'); g.addColorStop(1, '#FF9F45');
+      ctx.fillStyle = g; ctx.fillText('暴击！', 0, 0);
+      if (!opts.hideScore) { ctx.font = SP.font(36, 'cjk'); strokeFill(ctx, '得分 ×2', 0, 88, '#FFF3B0', C.ink, 8); }
+      ctx.restore();
+    }
+  };
+
+  fx.drawVignette = function (ctx) {
+    if (!vignette) return;
+    var t = vignette.age, a = t < 0.12 ? 0.18 * t / 0.12 : 0.18 * (1 - (t - 0.12) / 0.45);
+    if (a <= 0) return;
+    var W = CFG.W, H = CFG.H, c0 = 'rgba(255,142,154,' + a + ')', c1 = 'rgba(255,142,154,0)', g;
+    g = ctx.createLinearGradient(0, 0, 0, 120); g.addColorStop(0, c0); g.addColorStop(1, c1); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 120);
+    g = ctx.createLinearGradient(0, H, 0, H - 120); g.addColorStop(0, c0); g.addColorStop(1, c1); ctx.fillStyle = g; ctx.fillRect(0, H - 120, W, 120);
+    g = ctx.createLinearGradient(0, 0, 120, 0); g.addColorStop(0, c0); g.addColorStop(1, c1); ctx.fillStyle = g; ctx.fillRect(0, 0, 120, H);
+    g = ctx.createLinearGradient(W, 0, W - 120, 0); g.addColorStop(0, c0); g.addColorStop(1, c1); ctx.fillStyle = g; ctx.fillRect(W - 120, 0, 120, H);
+  };
+
+  var TRAIL_LUT = (function () {
+    var out = [];
+    for (var i = 0; i <= 24; i++) { var seg = i / 24 * 3, ci = Math.min(2, Math.floor(seg)); out.push(U.mix(C.trail[ci], C.trail[ci + 1], seg - ci)); }
+    return out;
+  })();
+  /* 彗星尾巴:pts 为 [{x,y,t}](新→旧在数组尾→头),fast 表示达到暴击速度 */
+  fx.drawTrail = function (ctx, pts, head, now, showTail, fast) {
+    var keep = fast ? 0.3 : 0.22, headW = fast ? 22 : 14, i;
+    if (showTail && pts.length >= 2) {
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (var pass = fast ? 0 : 1; pass < 2; pass++) {
+        if (pass === 0) { ctx.shadowColor = 'rgba(255,209,102,0.5)'; ctx.shadowBlur = 10 * (KG.view ? KG.view.s * KG.view.dpr : 1); }
+        for (i = pts.length - 1; i > 0; i--) {
+          var a = pts[i], b = pts[i - 1];
+          var k = (now - a.t) / keep;
+          if (k >= 1) break;
+          ctx.strokeStyle = TRAIL_LUT[Math.floor(k * 24)];
+          ctx.globalAlpha = 0.9 * (1 - k);
+          ctx.lineWidth = Math.max(0.5, headW * (1 - k));
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+        ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (head) {
+      ctx.save();
+      ctx.shadowColor = '#FFD166'; ctx.shadowBlur = 12 * (KG.view ? KG.view.s * KG.view.dpr : 1);
+      ctx.fillStyle = '#FFF6C9';
+      U.star4(ctx, head.x, head.y, 14, 6, now * 90 * DEG); ctx.fill();
+      ctx.restore();
+    }
+  };
+})();

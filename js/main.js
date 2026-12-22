@@ -1,0 +1,364 @@
+/* main.js —— 舞台缩放、状态机(01 第 4.1 节)、主循环、Canvas 分层绘制、失焦/隐藏/全屏处理、
+ * 休息提醒累计、?debug=1 调试面板、KG.test 自动化接口。 */
+(function () {
+  'use strict';
+  var KG = window.KG = window.KG || {};
+  var U = KG.U, CFG = KG.CFG, SP = KG.sprites, fx = KG.fx, kb = KG.kb, G = KG.game, ui = KG.ui, inp = KG.input, snd = KG.snd, I = KG.items;
+  var C = CFG.C;
+  var cv, ctx;
+  var view = KG.view = { s: 1, ox: 0, oy: 0, dpr: 1, w: 1280, h: 720 };
+  KG.debug = /[?&]debug=1/.test(location.search);
+
+  function audio(fn) { try { if (KG.audio) fn(KG.audio); } catch (e) { /* 音频出错不影响游戏 */ } }
+
+  /* ================= 状态机 ================= */
+  var app = KG.app = {
+    state: 'boot', readyT: 0, readyKind: 'new', readyTotal: 1.5, unlocked: false, focusAt: -9,
+    playAccum: 0, restT: 0, awayAt: 0, pendingMode: null, summary: null, fps: 60
+  };
+
+  app.unlock = function () {
+    if (!app.unlocked) {
+      app.unlocked = true;
+      audio(function (a) { a.init(); a.music.start(); });
+      return;
+    }
+    // 首个手势可能不算用户激活(如 Command):只要还没在运行,每次手势都再试一次
+    audio(function (a) { if (a.state && a.state() !== 'running' && app.state !== 'paused' && !document.hidden) a.init(); });
+  };
+  app.applySettings = function () {
+    var s = KG.store.data.settings;
+    audio(function (a) {
+      a.setMaster(s.volume); a.setMusicVolume(s.musicVolume); a.setMuted(s.muted);
+      a.setMusicEnabled(s.music); a.setVoiceEnabled(s.speech);
+    });
+    I.applyKbStyle();
+  };
+  function scene() {
+    var st = app.state;
+    audio(function (a) { if (a.music && a.music.setScene) a.music.setScene((st === 'playing' || st === 'ready') ? 'game' : (st === 'paused' ? 'pause' : 'menu')); });
+  }
+  app.go = function (state) {
+    var prev = app.state;
+    app.state = state;
+    if (state !== 'playing' && state !== 'ready') { kb.clear(); }
+    if (state === 'playing' || state === 'ready') { try { cv.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+    if (state === 'menu' || state === 'boot') { G.running = false; G.objs.length = 0; fx.reset(); }
+    if (state === 'codex' || state === 'settings') snd.hush();
+    inp.resetTrail();
+    ui.sync(state, prev);
+    scene();
+  };
+  app.bootDone = function () {
+    if (app.state !== 'boot') return;
+    snd.sfx('button');
+    app.go('menu');
+  };
+  app.toMenu = function () {
+    KG.store.save();                     // 暂停回主菜单也把图鉴计数落盘
+    snd.hush();
+    audio(function (a) { a.resume(); });
+    app.go('menu');
+  };
+  app.startMode = function (mode, direct) {
+    audio(function (a) { a.resume(); });
+    G.start(mode);
+    ui.hudReset();
+    if (tooSmall()) { holdForSmall(); return; }      // 窗口过小:不进游戏,停在暂停面板
+    if (direct) { app.go('playing'); return; }
+    app.readyKind = 'new'; app.readyTotal = CFG.READY_TIME; app.readyT = CFG.READY_TIME;
+    app.go('ready');
+    snd.sfx('ready');
+  };
+  function tooSmall() { return view.s < CFG.MIN_SCALE; }
+  function holdForSmall() {
+    snd.hush(); inp.clearKeys();
+    app.go('paused');
+    audio(function (a) { a.suspend(); });
+  }
+  app.pause = function (reason) {
+    if (app.state !== 'playing' && app.state !== 'ready') return;
+    if (!G.running) return;
+    snd.hush();
+    inp.clearKeys();
+    app.go('paused');
+    audio(function (a) { a.suspend(); });
+  };
+  app.resume = function () {
+    if (app.state !== 'paused' || view.s < CFG.MIN_SCALE) return;
+    audio(function (a) { a.resume(); });
+    inp.clearKeys();
+    app.readyKind = 'resume'; app.readyTotal = CFG.RESUME_TIME; app.readyT = CFG.RESUME_TIME;
+    app.go('ready');
+  };
+  app.restart = function () {
+    if (app.state !== 'paused') return;
+    app.startMode(G.mode);
+  };
+  app.escape = function () {
+    var st = app.state;
+    if (U.now() < (app.escIgnoreUntil || 0)) return;      // 刚因退出全屏而暂停:同一次 Esc 不再把它恢复
+    if (st === 'playing' || (st === 'ready' && G.running)) app.pause('esc');
+    else if (st === 'paused') app.resume();
+    else if (st === 'codex' || st === 'settings') { snd.sfx('button'); app.go('menu'); }
+  };
+  app.roundEnded = function (summary) {
+    app.summary = summary;
+    inp.clearKeys();
+    app.go('result');
+    ui.showResult(summary);
+    snd.sfx(summary.kind === 'over' ? 'finishSoft' : 'finish');
+  };
+  app.resultAction = function (what) {
+    if (app.state !== 'result') return;
+    var mins = KG.store.data.settings.restMinutes;
+    if (mins > 0 && app.playAccum >= mins * 60) {
+      app.restT = CFG.REST.SECONDS;
+      G.objs.length = 0; fx.reset();
+      app.go('rest');
+      audio(function (a) { a.music.stop(); });
+      snd.sfx('rest');
+      snd.say(KG.store.data.settings.lang === 'en' ? 'Rest your eyes. Look far away.' : '眼睛休息一下，看看远处', { lang: KG.store.data.settings.lang === 'en' ? 'en' : 'zh', priority: 'task' });
+      return;
+    }
+    if (what === 'again') app.startMode(G.mode); else app.toMenu();
+  };
+  app.restDone = function () {
+    if (app.state !== 'rest') return;
+    app.playAccum = 0;
+    audio(function (a) { a.music.start(); });
+    app.toMenu();
+  };
+
+  /* ================= 失焦、隐藏、全屏 ================= */
+  function away() {
+    inp.clearKeys(); inp.breakTrail();
+    if (!app.awayAt) app.awayAt = Date.now();
+    if (app.state === 'playing' || app.state === 'ready') app.pause('blur');
+    else { snd.hush(); audio(function (a) { a.suspend(); }); }
+  }
+  function back() {
+    app.focusAt = U.now();
+    if (app.awayAt && Date.now() - app.awayAt > CFG.REST.AWAY_RESET * 1000) app.playAccum = 0;
+    app.awayAt = 0;
+    audio(function (a) {
+      a.resume();
+      if (app.state === 'paused') a.suspend();      // 回到暂停面板:音乐保持压低,按钮音照常
+    });
+    scene();
+  }
+  function onResize() {
+    var w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    var dpr = Math.min(window.devicePixelRatio || 1, CFG.MAX_DPR);
+    view.w = w; view.h = h; view.dpr = dpr;
+    view.s = Math.min(w / CFG.W, h / CFG.H);
+    view.ox = (w - CFG.W * view.s) / 2; view.oy = (h - CFG.H * view.s) / 2;
+    var bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    ui.layout();
+    if (view.s < CFG.MIN_SCALE) {
+      if (app.state === 'playing' || app.state === 'ready') app.pause('small');
+      if (app.state === 'paused') ui.pauseSmall(true);
+    } else if (app.state === 'paused') ui.pauseSmall(false);
+  }
+
+  /* ================= 背景 ================= */
+  var stars = [];
+  (function () {
+    var r = U.rng(20240611);
+    for (var i = 0; i < 60; i++) stars.push({ x: r(), y: r() * 0.65, rad: 1 + r() * 1.5, a: 0.3 + r() * 0.4, per: 3 + r() * 3, ph: r() * 6.28 });
+  })();
+  function drawBackground(now) {
+    var w = view.w, h = view.h, s = view.s, red = KG.reduced();
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    var g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, C.skyTop); g.addColorStop(0.55, C.skyMid); g.addColorStop(1, C.skyBot);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = C.star;
+    for (var i = 0; i < stars.length; i++) {
+      var st = stars[i];
+      ctx.globalAlpha = U.clamp(st.a + (red ? 0 : 0.15 * Math.sin(now * 6.283 / st.per + st.ph)), 0, 1);
+      ctx.beginPath(); ctx.arc(st.x * w, st.y * h, st.rad * s, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 山丘(贴窗口底边)
+    var lw = w / s, lh = h / s;
+    ctx.save(); ctx.scale(s, s);
+    ctx.fillStyle = C.hillBack; ctx.beginPath(); ctx.ellipse(lw * 0.25, lh + 60, lw * 0.42, 220, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.hillFront; ctx.beginPath(); ctx.ellipse(lw * 0.78, lh + 90, lw * 0.48, 240, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 远处星球(舞台坐标)
+    stageTransform(0, 0);
+    ctx.fillStyle = C.planet; ctx.beginPath(); ctx.arc(190, 170, 46, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = C.planetRing; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(190, 170, 70, 14, -18 * Math.PI / 180, 0, Math.PI * 2); ctx.stroke();
+  }
+  function stageTransform(dx, dy) {
+    var k = view.dpr * view.s;
+    ctx.setTransform(k, 0, 0, k, view.dpr * (view.ox + dx * view.s), view.dpr * (view.oy + dy * view.s));
+  }
+
+  function drawReady(now) {
+    var t = app.readyTotal - app.readyT, red = KG.reduced();
+    var text = app.readyKind === 'resume' ? '准备…' : (G.mode === 'find' ? '听一听，找到它' : '按键盘上任意一个键');
+    var emoji = app.readyKind === 'resume' ? '' : (G.mode === 'find' ? '🔍' : '⌨️');
+    var size = app.readyKind === 'resume' ? 72 : 52;
+    var sc = (red || t >= 0.25) ? 1 : 0.6 + 0.4 * U.ease.outBack(t / 0.25);
+    var a = Math.min(1, t / 0.12, app.readyT / 0.2);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, a); ctx.translate(640, 250); ctx.scale(sc, sc);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = SP.font(size, 'cjk');
+    var tw = ctx.measureText(text).width, ew = emoji ? size + 14 : 0;
+    fx.strokeFill(ctx, text, ew / 2, 0, '#FFFFFF', C.ink, 10);
+    if (emoji) { ctx.font = size + 'px ' + SP.EMOJI; ctx.fillStyle = '#000'; ctx.fillText(emoji, -tw / 2 - 7, 2); }
+    ctx.restore();
+  }
+
+  /* ================= 一帧 ================= */
+  function render(now) {
+    var st = app.state;
+    drawBackground(now);
+    var sh = (st === 'playing') ? fx.shakeOffset() : { x: 0, y: 0 };
+    stageTransform(sh.x, sh.y);
+    ctx.lineJoin = 'round';
+    if (st !== 'boot' && st !== 'rest') {
+      var o;
+      if (st === 'codex' && ui.codexSel) {
+        var sel = ui.codexSel, codes = sel.id === 'Shift' ? ['ShiftLeft', 'ShiftRight'] : [sel.code];
+        if (sel.shift) codes = codes.concat(['ShiftLeft', 'ShiftRight']);
+        o = { target: codes, targetArrow: true, arrowFor: codes[0], dim: true, reduce: KG.reduced() };
+      } else if (st === 'playing' || st === 'paused' || st === 'ready') {
+        o = G.kbOpts();
+        if (st === 'ready' && app.readyKind === 'new') o.sweep = (app.readyTotal - app.readyT) / 1.0 * 1.18;
+      } else o = { reduce: KG.reduced() };
+      kb.draw(ctx, now, o);
+    }
+    if (st === 'playing' || st === 'paused' || st === 'ready' || st === 'result') {
+      fx.drawSubtitle(ctx);
+      G.draw(ctx, now);
+      fx.drawParticles(ctx);
+      if (st === 'playing') {
+        var live = now - inp.lastMove < 0.1;
+        var spd = live ? inp.speed : 0;
+        fx.drawTrail(ctx, inp.trail, inp.head, now, inp.trail.length >= 2 && (spd >= CFG.CUT.MIN_SPEED || now - inp.lastMove < 0.22), spd >= G.D.CRIT_SPEED);
+      }
+      fx.drawTexts(ctx, { hideScore: G.hideScore(), comboFrac: G.D.COMBO_WINDOW > 0 ? G.comboT / G.D.COMBO_WINDOW : 0 });
+      fx.drawBubbles(ctx);                     // 联想词气泡在飘分、连击、暴击文字之上
+      fx.drawVignette(ctx);
+      if (st === 'ready') drawReady(now);
+    }
+  }
+
+  var reported = {};
+  function reportOnce(where, e) {
+    var k = where + ':' + (e && e.message);
+    if (reported[k]) return;
+    reported[k] = 1;
+    try { console.error('[KG] ' + where + ' error', e); } catch (x) { /* ignore */ }
+  }
+  var lastTs = 0, fpsAcc = 0, fpsN = 0, dbgEl = null, dbgLast = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    var now = U.now();
+    var raw = lastTs ? (ts - lastTs) / 1000 : 1 / 60;
+    lastTs = ts;
+    if (raw > CFG.LONG_FRAME && (app.state === 'playing' || app.state === 'ready')) app.pause('long');
+    var dt = Math.min(Math.max(raw, 0), CFG.MAX_DT);
+    fpsAcc += raw; fpsN++;
+    if (fpsAcc >= 0.5) { app.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
+    step(dt);
+    ctx.save();                                   // 配对的 save/restore:即使绘制中途出错也不会把 clip 留到下一帧
+    try { render(now); } catch (e) { reportOnce('render', e); }
+    ctx.restore();
+    try { ui.frame(now); } catch (e2) { reportOnce('ui', e2); }
+    if (KG.debug && now - dbgLast > 0.2) { dbgLast = now; debugPanel(); }
+  }
+  function step(dt) {
+    var st = app.state;
+    if (st === 'playing') {
+      app.playAccum += dt;
+      G.knifeSpeed = (U.now() - inp.lastMove < 0.1) ? inp.speed : 0;
+      G.update(dt, true);
+    } else if (st === 'ready') {
+      if (app.readyKind === 'new') G.update(dt, false);
+      app.readyT -= dt;
+      if (app.readyT <= 0) { inp.resetTrail(); if (tooSmall()) holdForSmall(); else app.go('playing'); }
+    } else if (st === 'result') {
+      G.update(dt, false);
+    } else if (st === 'rest') {
+      app.restT -= dt;
+      ui.restUpdate(app.restT);
+      if (app.restT <= 0) app.restDone();
+    }
+  }
+  function debugPanel() {
+    if (!dbgEl) { dbgEl = document.getElementById('debug'); dbgEl.style.display = 'block'; }
+    var c = G.counts(), q = '-';
+    try { if (window.speechSynthesis) q = (speechSynthesis.speaking ? 1 : 0) + (speechSynthesis.pending ? 1 : 0); } catch (e) { q = '-'; }
+    dbgEl.textContent = 'fps ' + app.fps + '  state ' + app.state + (G.mode ? '/' + G.mode : '') +
+      '\n整字 ' + c.chars + '  碎片 ' + c.frags + '  嘭嘭球 ' + c.bombs + '  粒子 ' + fx.count() +
+      '\n刀速 ' + Math.round(G.knifeSpeed || 0) + ' lu/s  s=' + view.s.toFixed(3) + '  dpr=' + view.dpr +
+      '\n连击 ' + G.combo + '  连击计时 ' + Math.max(0, G.comboT).toFixed(2) + 's  朗读队列 ' + q +
+      '\nt=' + G.t.toFixed(1) + '  分 ' + G.score + '  心 ' + G.hearts + '  保护 ' + Math.max(0, G.grace).toFixed(1) + '  累计 ' + Math.round(app.playAccum) + 's';
+  }
+
+  /* ================= 自动化测试接口 ================= */
+  KG.test = {
+    state: function () {
+      var c = G.counts(), objs = [];
+      for (var i = 0; i < G.objs.length; i++) {
+        var o = G.objs[i];
+        if (o.dead) continue;
+        objs.push({
+          id: o.id, type: o.type, char: o.spec ? o.spec.char : null,
+          x: view.ox + o.x * view.s, y: view.oy + o.y * view.s,
+          r: (o.type === 'fragment' ? o.R : o.hitR) * view.s,
+          d: o.d === undefined ? null : o.d, guard: o.guard > 0, root: o.root ? o.root.id : null
+        });
+      }
+      return {
+        screen: app.state, mode: G.mode, score: G.score, hearts: G.D.HEARTS > 0 && G.mode !== 'find' ? G.hearts : null,
+        combo: G.combo, objects: objs, fragments: c.frags, particles: fx.count(), fps: app.fps,
+        time: G.t, misses: G.misses, sliced: G.sliced, maxCombo: G.maxCombo, scale: view.s,
+        find: G.find ? { index: G.find.idx, target: G.find.spec ? G.find.spec.id : null, code: G.find.spec ? G.find.spec.code : null, phase: G.find.phase, stars: G.find.stars } : null,
+        litKeys: kb.litCodes()
+      };
+    },
+    start: function (mode) {
+      if (['baby', 'easy', 'normal', 'hard', 'find'].indexOf(mode) < 0) mode = 'easy';
+      app.unlock();
+      app.startMode(mode, true);
+      return true;
+    }
+  };
+
+  /* ================= 启动 ================= */
+  function init() {
+    cv = document.getElementById('cv'); ctx = cv.getContext('2d');
+    KG.store.load();
+    I.applyKbStyle();
+    ui.init();
+    app.applySettings();
+    inp.init();
+    onResize();
+    ui.sync('boot', null);
+    window.addEventListener('resize', onResize, false);
+    window.addEventListener('blur', away, false);
+    window.addEventListener('focus', back, false);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) away(); else back(); }, false);
+    function fsChange() {
+      var fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      if (!fs && (app.state === 'playing' || app.state === 'ready') && U.now() - (app.fsExitByButton || -9) > 1.5) {
+        app.pause('fullscreen');             // 只有 Esc(或系统)导致的退出才暂停;按钮主动退出不暂停
+        app.escIgnoreUntil = U.now() + 0.3;
+      }
+      ui.refreshControls(); onResize();
+    }
+    document.addEventListener('fullscreenchange', fsChange, false);
+    document.addEventListener('webkitfullscreenchange', fsChange, false);
+    try { if (window.matchMedia) window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', ui.refreshControls); } catch (e) { /* 旧浏览器 */ }
+    requestAnimationFrame(frame);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

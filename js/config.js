@@ -1,0 +1,128 @@
+/* config.js —— 全部玩法数值集中在这里(难度、计分、连击、暴击、碎片、找一找、休息提醒等)。
+ * 来源:docs/01-requirements.md 第 3、4 节;docs/03-decisions.md(KB_TOP = 470、整字只摇摆)。
+ * 说明:竖直初速度不存表,运行时按 vy = sqrt(2·g·(发射点y − 最高点y)) 由 APEX_Y 与 GRAVITY 现算。
+ */
+(function () {
+  'use strict';
+  var KG = window.KG = window.KG || {};
+
+  KG.CFG = {
+    NAME: '字母果冻星',
+    SUBTITLE: '键盘切切乐',
+    SAVE_KEY: 'kbslice.v1',
+
+    W: 1280, H: 720,
+    KB_TOP: 470,
+    ARROW_PANEL: { x: 1066, y: 608, w: 176, h: 106 },
+    NUMPAD_LAUNCH: { x: 1180, y: 470 },
+    MIN_SCALE: 0.6,
+    MAX_DPR: 2,
+    MAX_DT: 1 / 30,
+    LONG_FRAME: 1.0,            // 单帧超过 1 秒直接暂停
+    TEX_SCALE: 2,               // 果冻贴图每 lu 的像素数
+
+    READY_TIME: 1.5,
+    RESUME_TIME: 1.0,
+    RESULT_LOCK: 1.0,           // 结算前 1 秒按钮不可点
+    FOCUS_SHIELD: 0.2,          // 获得焦点后 200ms 输入屏蔽
+
+    DIFF: {
+      baby: {
+        label: '宝宝', GRAVITY: 120, APEX_Y: [170, 260], SPREAD_X: 120, CHAR_SIZE: 220, HIT_SCALE: 1.3,
+        SWING: 0, CUT_POP: 120, MAX_CHARS: 4, THROW_GAP: 0.25, HEARTS: 0, MISS: false, MISS_GRACE: 0,
+        BOMB_P: 0, MAX_BOMBS: 0, BOMB_SIZE: 110, BOMB_ENDS: false, AUTO: null, ROUND_TIME: 180,
+        COMBO_WINDOW: 2.0, CRIT_SPEED: 1500, MIN_PIECE: 20, PIECE_GUARD: 0.10, IDLE_GUIDE: true,
+        MIN_AIR: 5.1               // 03 第一节第 4 条:宝宝档总滞空不少于 5 秒(含 F 键、小键盘这类 y=470 的发射点)
+      },
+      easy: {
+        label: '简单', GRAVITY: 260, APEX_Y: [140, 260], SPREAD_X: 180, CHAR_SIZE: 170, HIT_SCALE: 1.15,
+        SWING: 8, CUT_POP: 80, MAX_CHARS: 3, THROW_GAP: 0.15, HEARTS: 5, MISS: true, MISS_GRACE: 2.0,
+        BOMB_P: 0.05, MAX_BOMBS: 1, BOMB_SIZE: 110, BOMB_ENDS: false, BOMB_NO_REPEAT: true, AUTO: null, ROUND_TIME: 180,
+        COMBO_WINDOW: 1.5, CRIT_SPEED: 1800, MIN_PIECE: 14, PIECE_GUARD: 0.10, IDLE_GUIDE: true
+      },
+      normal: {
+        label: '普通', GRAVITY: 480, APEX_Y: [110, 280], SPREAD_X: 260, CHAR_SIZE: 130, HIT_SCALE: 1.0,
+        SWING: 12, CUT_POP: 40, MAX_CHARS: 5, THROW_GAP: 0.12, HEARTS: 3, MISS: true, MISS_GRACE: 1.5,
+        BOMB_P: 0.10, MAX_BOMBS: 2, BOMB_SIZE: 100, BOMB_ENDS: false,
+        AUTO: { START: 8, KIND: 'range', LO: 6, HI: 10, STEP_EVERY: 60, STEP: 1, MIN_LO: 3, MIN_HI: 5, DOUBLE_P: 0, DOUBLE_AFTER: 0, POOL: 'alnum' },
+        ROUND_TIME: 0,
+        COMBO_WINDOW: 1.2, CRIT_SPEED: 2200, MIN_PIECE: 10, PIECE_GUARD: 0.10, IDLE_GUIDE: false
+      },
+      hard: {
+        label: '挑战', GRAVITY: 760, APEX_Y: [90, 300], SPREAD_X: 360, CHAR_SIZE: 110, HIT_SCALE: 1.0,
+        SWING: 15, CUT_POP: 0, MAX_CHARS: 7, THROW_GAP: 0.12, HEARTS: 3, MISS: true, MISS_GRACE: 1.0,
+        BOMB_P: 0.18, MAX_BOMBS: 3, BOMB_SIZE: 90, BOMB_ENDS: true,
+        AUTO: { START: 3, KIND: 'fixed', BASE: 2.2, STEP_EVERY: 10, STEP: 0.1, MIN: 0.9, DOUBLE_P: 0.25, DOUBLE_AFTER: 60, POOL: 'alnumsym', SPEAK_IDLE_ONLY: true },
+        ROUND_TIME: 0,
+        COMBO_WINDOW: 1.0, CRIT_SPEED: 2600, MIN_PIECE: 8, PIECE_GUARD: 0.10, IDLE_GUIDE: false
+      }
+    },
+    SWING_PERIOD: 1.6,          // 整字摇摆周期(秒)
+    KEY_COOLDOWN: 0.3,          // 同一个键两次抛出最小间隔
+    AUTO_RETRY: 0.5,
+    BOMB_SAFE_TIME: 10,         // 开局 10 秒内不出嘭嘭球
+    BOMB_OFFSET: 250,
+    BOMB_SPREAD: [100, 200],
+    BOMB_HIT: 0.4,              // 判定半径 = BOMB_SIZE × 0.4
+    BLOW_SPEED: 300,
+    BLOWN_LIFE: 1.5,            // 被吹走的整字最多再留 1.5 秒
+    POWDER_SHRINK: 0.12,        // 粉末化时碎片本体缩小消失的时长
+    TEX_CACHE: 40,              // 果冻贴图缓存上限(LRU)
+    ROUND_END_WAIT: 7,          // 时间到后最多再等 7 秒
+    HEARTS_FADE: 1.0,           // 心扣完后 1 秒淡出
+
+    CUT: {
+      MIN_SPEED: 60,            // 有效刀门槛 lu/s
+      SPEED_WINDOW: 0.08,       // 刀速统计窗口 80ms
+      TRAIL_BREAK: 0.1,         // 两次 pointermove 超过 100ms 断开
+      TOL: 4,                   // 碎片命中容差
+      MIN_RATIO: 0.2,           // 小块不到 20% 就改过质心切
+      SEP: [120, 200],          // 法向分离速度
+      ALONG_K: 0.15, ALONG_MAX: 150,
+      SPIN: [2, 6],             // 角速度增量 rad/s
+      TINY_AREA: 4,             // 小于 4 lu² 直接化粉
+      MIN_HIT_K: 0.35           // 命中圆半径下限 = CHAR_SIZE × 0.35
+    },
+    PIECES: { MAX: 150, SMALL_D: 40, BAKE_MIN_D: 24, EXIT_Y: 780 },
+    MAX_PARTICLES: 400,
+
+    SCORE: {
+      BASE: [10, 6, 4, 3, 2], FLOOR: 1, NEW_CHAR: 20, CRIT_MULT: 2.0,
+      COMBO_MULT: [[20, 2.5], [10, 2.0], [6, 1.5], [3, 1.2], [1, 1.0]],
+      COMBO_SHOW: 3, COMBO_TIERS: [3, 6, 10, 20]
+    },
+    CRIT: { COOLDOWN: 1.5, MULTI_WINDOW: 0.2, MULTI_ROOTS: 3 },
+
+    FIND: {
+      COUNT: 10, MAX_CHARS: 2, COMBO_WINDOW: 2.0, GAP: 1.5, WRONG_GAP: 1.0, DROPS_TO_BABY: 2,
+      REWARD: [{ maxErr: 0, stars: 3, bonus: 50 }, { maxErr: 2, stars: 2, bonus: 30 }, { maxErr: Infinity, stars: 1, bonus: 10 }],
+      W_UNLIT: 3, W_WRONG: 2, W_OTHER: 1
+    },
+    IDLE: { FIRST: 10, REPEAT: 20, MAX: 3, BLINK: 3 },
+    REST: { SECONDS: 20, AWAY_RESET: 300 },
+    WORD: { STAY: 1.5, MAX: 2 },
+    SUBTITLE_TIME: 1.2,
+    MOD_SPEAK_GAP: 3,           // 同一个修饰键 3 秒内只读一次
+    SHIFT_TAP: 0.8,
+    CAPS_FLASH: 0.3,
+    HOLD: { PAUSE: 1200, PARENT: 1500, CLEAR: 2000, REST: 2000 },
+
+    /* 界面色(02 第 2 节)。KG.THEME 落盘后以本表为准绘制,两者数值同源。 */
+    C: {
+      skyTop: '#171A45', skyMid: '#262262', skyBot: '#3A2E72', star: '#C9CDF2',
+      planet: '#34307A', planetRing: '#4A4590', hillBack: '#2E2A6B', hillFront: '#332C70',
+      panel: '#FFF8EC', text: '#2B2D5C', text2: '#5C6090', ink: '#1E2152',
+      white: '#FFFFFF', cream: '#FFFDF5', skyText2: '#C9CDF2',
+      heart: '#FF5C6C', heartEmpty: '#7A80C0',
+      combo: ['#FFD166', '#FF9F45', '#FF8FB8', '#D7CBFF'],
+      keyFace: '#343A7A', keyThick: '#1E2152', keyEdge: '#6A72C8',
+      keyFaceMod: '#2A2F66', keyThickMod: '#1A1D48', keyTextMod: '#8088C8', keyModDown: '#4A52A8',
+      kbPanel: 'rgba(20,23,61,0.85)', kbBorder: '#343A7A', glowTarget: '#FFF3B0',
+      bombIn: '#5A5290', bombOut: '#2A2547', bombLine: '#B8A9D9', bombWarn: '#FF8E9A',
+      smoke: ['#B8A9D9', '#8E7CC3', '#D7CBFF'],
+      trail: ['#FFF6C9', '#FFD166', '#FF8FB8', '#8FB8FF'],
+      critStars: ['#FFF3B0', '#FFD166', '#FF8FB8', '#A9E4FA'],
+      space: { main: '#FFF1D0', light: '#FFFFFF', dark: '#A59C8C' }
+    }
+  };
+})();

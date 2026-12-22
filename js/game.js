@@ -1,0 +1,695 @@
+/* game.js —— 玩法引擎:抛出与物理、真实切分(凸多边形 + 共享贴图)、碎片/粉末、计分、连击、暴击、
+ * 遗漏与爱心、嘭嘭球、自动抛出、一局的开始与结束、找一找、空闲引导。全部在 lu 空间里计算。 */
+(function () {
+  'use strict';
+  var KG = window.KG = window.KG || {};
+  var U = KG.U, CFG = KG.CFG, SP = KG.sprites, I = KG.items, fx = KG.fx, kb = KG.kb;
+  var DEG = Math.PI / 180;
+
+  /* 声音包装:任何音频异常都不得中断游戏 */
+  var snd = KG.snd = {
+    sfx: function (name, opts) { try { return KG.audio && KG.audio.sfx(name, opts); } catch (e) { return false; } },
+    say: function (text, opts) { try { return KG.audio && KG.audio.speak(text, opts); } catch (e) { return false; } },
+    hush: function () { try { if (KG.audio) KG.audio.cancelSpeech(); } catch (e) { /* ignore */ } }
+  };
+  function pan(x) { return U.clamp((x - 640) / 640, -1, 1) * 0.6; }
+
+  var uid = 0;
+  var G = KG.game = {
+    mode: null, diff: 'baby', D: CFG.DIFF.baby, objs: [], segs: [],
+    t: 0, score: 0, hearts: 0, combo: 0, comboT: 0, maxCombo: 0, sliced: 0, misses: 0, grace: 0,
+    ending: null, find: null, running: false, knifeSpeed: 0
+  };
+
+  G.start = function (mode) {
+    var d = KG.store.data;
+    G.mode = mode;
+    if (mode === 'find') {
+      G.diff = d.lastDiff === 'baby' ? 'baby' : 'easy';
+      var base = CFG.DIFF[G.diff], D = {};
+      Object.keys(base).forEach(function (k) { D[k] = base[k]; });
+      D.MAX_CHARS = CFG.FIND.MAX_CHARS; D.COMBO_WINDOW = CFG.FIND.COMBO_WINDOW;
+      D.HEARTS = 0; D.MISS = false; D.BOMB_P = 0; D.MAX_BOMBS = 0; D.AUTO = null; D.ROUND_TIME = 0; D.IDLE_GUIDE = true;
+      G.D = D;
+    } else {
+      G.diff = mode; G.D = CFG.DIFF[mode];
+      d.lastDiff = mode;
+    }
+    d.lastMode = mode; KG.store.save();
+    G.objs = []; G.segs = [];
+    G.t = 0; G.score = 0; G.hearts = G.D.HEARTS; G.combo = 0; G.comboT = 0; G.maxCombo = 0;
+    G.sliced = 0; G.misses = 0; G.grace = 0; G.ending = null;
+    G.lastThrow = -9; G.keyLast = {}; G.lastHadBomb = false;
+    G.seen = {}; G.seenList = []; G.newItems = [];
+    G.cutLog = []; G.lastCrit = -9; G.multiUntil = -9;
+    G.autoT = G.D.AUTO ? G.D.AUTO.START : 0;
+    G.idle = { t: 0, n: 0, until: -1, code: null };
+    G.timeUpDone = false;
+    G.running = true;
+    fx.reset(); kb.clear();
+    fx.comboY = mode === 'find' ? 215 : 150;
+    G.find = null;
+    if (mode === 'find') initFind();
+  };
+
+  G.hideScore = function () { return G.mode === 'baby'; };
+  G.counts = function () {
+    var c = { chars: 0, frags: 0, bombs: 0 };
+    for (var i = 0; i < G.objs.length; i++) {
+      var q = G.objs[i], t = q.type;
+      if (q.dead) continue;
+      if (t === 'char') { if (!q.safe) c.chars++; } else if (t === 'fragment') { if (q.dying === undefined) c.frags++; } else c.bombs++;
+    }
+    return c;
+  };
+
+  /* ================= 抛出 ================= */
+  function flight(x0, y0, D, S, xEndFn) {
+    var g = D.GRAVITY;
+    var yApex = U.rand(D.APEX_Y[0], D.APEX_Y[1]);
+    if (yApex > y0 - 60) yApex = y0 - 60;
+    var yExit = CFG.H + S / 2;
+    if (D.MIN_AIR) {                         // 发射点偏高时把最高点抬高,保证总滞空
+      while (yApex > D.APEX_Y[0] && Math.sqrt(2 * (y0 - yApex) / g) + Math.sqrt(2 * (yExit - yApex) / g) < D.MIN_AIR) yApex -= 4;
+      if (yApex < D.APEX_Y[0]) yApex = D.APEX_Y[0];
+    }
+    var vy0 = -Math.sqrt(2 * g * (y0 - yApex));
+    var tUp = -vy0 / g;
+    var tDown = Math.sqrt(2 * (yExit - yApex) / g);
+    var xEnd = xEndFn();
+    return { vx: (xEnd - x0) / (tUp + tDown), vy: vy0, g: g, yExit: yExit, yApex: yApex, tUp: tUp, tDown: tDown };
+  }
+
+  function launch(spec, D, opt) {
+    opt = opt || {};
+    var S = D.CHAR_SIZE, tex = SP.get(spec, S);
+    var x0 = spec.launch.x, y0 = spec.launch.y;
+    var M = Math.max(S / 2 + 40, Math.max(-tex.ox, tex.ox + tex.w) + 6);      // 宽字形按贴图实际半宽留边
+    var xs = U.clamp(x0, M, CFG.W - M);                                        // 贴边的键:起飞后很快滑回舞台内
+    var f = flight(xs, y0, D, S, function () { return U.clamp(xs + U.rand(-D.SPREAD_X, D.SPREAD_X), M, CFG.W - M); });
+    var poly = SP.rectPoly(tex), id = ++uid;
+    var o = {
+      id: id, type: 'char', spec: spec, tex: tex, S: S, x: x0, y: y0, vx: f.vx, vy: f.vy, g: f.g, yExit: f.yExit,
+      ang: 0, av: 0, swingA: D.SWING * DEG, swingPh: U.rand(0, Math.PI * 2),
+      poly: poly, cx: 0, cy: 0, area: U.polyArea(poly), R: Math.max(tex.w, tex.h) * 0.75,
+      hitR: tex.baseR * D.HIT_SCALE, guard: 0, age: 0, root: { id: id, cuts: 0 }, alpha: 1, safe: false,
+      wobT: 0, wobAmp: 0.04, wobTau: 0.6, minPiece: D.MIN_PIECE, cutPop: D.CUT_POP, guardTime: D.PIECE_GUARD,
+      findTarget: !!opt.findTarget, findIdx: (opt.findTarget && G.find) ? G.find.idx : -1, bake: null, xFix: xs - x0
+    };
+    o.d = Math.sqrt(o.area);
+    G.objs.push(o);
+    G.lastThrow = G.t; G.keyLast[spec.code] = G.t;
+    if (KG.debug) {
+      try { console.log('[throw] ' + spec.char + ' vy0=' + f.vy.toFixed(1) + ' tUp=' + f.tUp.toFixed(2) + ' tDown=' + f.tDown.toFixed(2) + ' total=' + (f.tUp + f.tDown).toFixed(2) + ' yApex=' + f.yApex.toFixed(0)); } catch (e) { /* ignore */ }
+    }
+    // 表现
+    snd.sfx('launch', { pan: pan(x0) });
+    if (spec.rect) fx.sparks(x0, spec.rect.y, spec.color); else kb.spot(x0, y0, spec.color.main);
+    var sp = I.speech(spec);
+    var so = { lang: sp.lang, priority: 'char' };
+    if (opt.auto && G.D.AUTO && G.D.AUTO.SPEAK_IDLE_ONLY) so.onlyIfIdle = true;
+    snd.say(sp.text, so);
+    fx.subtitle(I.caption(spec), spec.color.main);
+    if (opt.auto && spec.rect) kb.flash(spec.code, 'auto', 0.3);
+    maybeBomb(x0, D);
+    return o;
+  }
+
+  function maybeBomb(charX, D) {
+    var spawned = false;
+    if (D.BOMB_P > 0 && G.t >= CFG.BOMB_SAFE_TIME && G.counts().bombs < D.MAX_BOMBS &&
+      !(D.BOMB_NO_REPEAT && G.lastHadBomb) && Math.random() < D.BOMB_P) {
+      var a = charX - CFG.BOMB_OFFSET, b = charX + CFG.BOMB_OFFSET;
+      var okA = a >= 100 && a <= 1180, okB = b >= 100 && b <= 1180, x;
+      if (okA && okB) x = Math.abs(a - 640) < Math.abs(b - 640) ? a : b;
+      else x = okA ? a : (okB ? b : U.clamp(b, 100, 1180));
+      var dir = x >= charX ? 1 : -1, R = D.BOMB_SIZE / 2;
+      var f = flight(x, CFG.KB_TOP, D, D.BOMB_SIZE, function () {
+        return U.clamp(x + dir * U.rand(CFG.BOMB_SPREAD[0], CFG.BOMB_SPREAD[1]), R, CFG.W - R);
+      });
+      G.objs.push({
+        id: ++uid, type: 'bomb', x: x, y: CFG.KB_TOP, vx: f.vx, vy: f.vy, g: f.g, yExit: CFG.H + D.BOMB_SIZE,
+        R: R, hitR: D.BOMB_SIZE * CFG.BOMB_HIT, age: 0, guard: 0, alpha: 1, burst: -1
+      });
+      spawned = true;
+    }
+    G.lastHadBomb = spawned;
+  }
+
+  /* 返回 'thrown' | 'rejected' */
+  function tryThrow(spec, D, opt) {
+    var c = G.counts();
+    if (c.chars >= G.D.MAX_CHARS || G.t - G.lastThrow < D.THROW_GAP ||
+      G.t - (G.keyLast[spec.code] === undefined ? -9 : G.keyLast[spec.code]) < CFG.KEY_COOLDOWN) {
+      snd.sfx('wrong');
+      return 'rejected';
+    }
+    launch(spec, D, opt);
+    return 'thrown';
+  }
+
+  /* 输入层调用:按下了一个可抛出的键。返回 'thrown' | 'rejected' | 'wrong' | 'ignored' */
+  G.press = function (key, shift) {
+    if (!G.running || G.ending) return 'ignored';
+    var spec = I.spec(key, shift);
+    if (!spec || !spec.launch) return 'ignored';
+    if (G.mode === 'find') return findPress(spec);
+    return tryThrow(spec, G.D);
+  };
+  G.noteKey = function () { if (G.idle) { G.idle.t = 0; G.idle.n = 0; G.idle.until = -1; } };
+
+  /* ================= 切割 ================= */
+  G.addSegment = function (x0, y0, x1, y1, speed, dx, dy) {
+    if (G.segs.length < 64) G.segs.push({ x0: x0, y0: y0, x1: x1, y1: y1, speed: speed, dx: dx, dy: dy });
+  };
+
+  function centroidAndRadius(o) {
+    var c = U.polyCentroid(o.poly), r = 0;
+    for (var i = 0; i < o.poly.length; i++) {
+      var dx = o.poly[i].x - c.x, dy = o.poly[i].y - c.y;
+      r = Math.max(r, Math.sqrt(dx * dx + dy * dy));
+    }
+    o.cx = c.x; o.cy = c.y; o.R = r;
+  }
+
+  function processSegments() {
+    var segs = G.segs;
+    G.segs = [];
+    if (G.ending && G.ending.kind !== 'time' && G.ending.kind !== 'find') return;
+    for (var s = 0; s < segs.length; s++) {
+      var seg = segs[s];
+      if (seg.speed < CFG.CUT.MIN_SPEED) continue;
+      var n = G.objs.length;                 // 本段新生成的碎片不参与(且有保护期)
+      for (var i = 0; i < n; i++) {
+        var o = G.objs[i];
+        if (o.dead || o.guard > 0 || o.safe || o.dying !== undefined) continue;
+        if (o.type === 'bomb') {
+          if (o.burst < 0 && U.segHitsCircle(seg.x0, seg.y0, seg.x1, seg.y1, o.x, o.y, o.hitR)) explode(o);
+          if (G.ending && G.ending.kind === 'bomb') return;
+        } else if (o.type === 'char') {
+          if (U.segHitsCircle(seg.x0, seg.y0, seg.x1, seg.y1, o.x, o.y, o.hitR)) cut(o, seg);
+        } else {
+          if (U.distPtSeg(o.x, o.y, seg.x0, seg.y0, seg.x1, seg.y1) > o.R + CFG.CUT.TOL) continue;
+          var ca = Math.cos(-o.ang), sa = Math.sin(-o.ang);
+          var ax = (seg.x0 - o.x) * ca - (seg.y0 - o.y) * sa + o.cx, ay = (seg.x0 - o.x) * sa + (seg.y0 - o.y) * ca + o.cy;
+          var bx = (seg.x1 - o.x) * ca - (seg.y1 - o.y) * sa + o.cx, by = (seg.x1 - o.x) * sa + (seg.y1 - o.y) * ca + o.cy;
+          if (U.segPolyDist(o.poly, ax, ay, bx, by) <= CFG.CUT.TOL) cut(o, seg);
+        }
+      }
+    }
+  }
+
+  function cut(o, seg) {
+    var whole = o.type === 'char', col = o.spec.color;
+    var dx = seg.x1 - seg.x0, dy = seg.y1 - seg.y0, len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 2) { dx = seg.dx; dy = seg.dy; len = Math.sqrt(dx * dx + dy * dy); }
+    if (len < 1e-6) { dx = 1; dy = 0; len = 1; }
+    dx /= len; dy /= len;
+    // 小碎片:化成糖粉
+    if (!whole && o.d < o.minPiece) {
+      o.dying = 0;
+      fx.powder(o.x, o.y, col, true);
+      snd.sfx('powder', { pan: pan(o.x) });
+      award(o, false, seg.speed, o.x, o.y, true);
+      return;
+    }
+    var ca = Math.cos(-o.ang), sa = Math.sin(-o.ang);
+    var px = (seg.x0 - o.x) * ca - (seg.y0 - o.y) * sa + o.cx, py = (seg.x0 - o.x) * sa + (seg.y0 - o.y) * ca + o.cy;
+    var ldx = dx * ca - dy * sa, ldy = dx * sa + dy * ca;
+    var nx = -ldy, ny = ldx;
+    var res = U.splitPoly(o.poly, px, py, nx, ny), covA = null, covB = null;
+    if (res) { covA = SP.coverage(o.tex, res.a); covB = SP.coverage(o.tex, res.b); }
+    if (!res || Math.min(U.polyArea(res.a), U.polyArea(res.b)) < CFG.CUT.MIN_RATIO * o.area || covA.n === 0 || covB.n === 0) {
+      // 没穿过、太偏、或有一块是全透明的边角:改为过"看得见的部分"的重心切,保证两块都有果冻
+      var all = SP.coverage(o.tex, o.poly);
+      var qx = all.n > 0 ? all.cx : o.cx, qy = all.n > 0 ? all.cy : o.cy;
+      var res2 = U.splitPoly(o.poly, qx, qy, nx, ny) || U.splitPoly(o.poly, o.cx, o.cy, nx, ny);
+      if (res2) { res = res2; covA = SP.coverage(o.tex, res.a); covB = SP.coverage(o.tex, res.b); }
+    }
+    if (!res) return;
+    var covs = [covA, covB];
+    o.dead = true;
+    var cb = Math.cos(o.ang), sb = Math.sin(o.ang);
+    function toWorld(lx, ly) {
+      var qx = lx - o.cx, qy = ly - o.cy;
+      return { x: o.x + qx * cb - qy * sb, y: o.y + qx * sb + qy * cb };
+    }
+    var w0 = toWorld(res.i0.x, res.i0.y), w1 = toWorld(res.i1.x, res.i1.y);
+    var mx = (w0.x + w1.x) / 2, my = (w0.y + w1.y) / 2;
+    var wnx = -dy, wny = dx;                       // 世界坐标里的刀口法向(a 块所在一侧)
+    var along = Math.min(seg.speed * CFG.CUT.ALONG_K, CFG.CUT.ALONG_MAX);
+    var spinSign = U.sign(), red = KG.reduced();
+    var parts = [res.a, res.b];
+    for (var k = 0; k < 2; k++) {
+      var poly = parts[k], side = k === 0 ? 1 : -1;
+      var area = U.polyArea(poly);
+      var child = {
+        id: ++uid, type: 'fragment', spec: o.spec, tex: o.tex, S: o.S, poly: poly, area: area, d: Math.sqrt(area),
+        g: o.g, ang: o.ang, guard: o.guardTime, guardTime: o.guardTime, age: 0, root: o.root, alpha: o.alpha, safe: false,
+        wobT: 0, wobAmp: red ? 0 : 0.06, wobTau: 0.4, minPiece: o.minPiece, bake: null
+      };
+      centroidAndRadius(child);
+      var wp = toWorld(child.cx, child.cy);
+      child.x = wp.x; child.y = wp.y;
+      if (area < CFG.CUT.TINY_AREA) { fx.powder(wp.x, wp.y, col, false); continue; }
+      if (covs[k].n === 0) continue;                     // 仍然全透明的边角料(极少),直接丢弃
+      var sep = U.rand(CFG.CUT.SEP[0], CFG.CUT.SEP[1]);
+      child.vx = o.vx + wnx * side * sep + dx * along;
+      child.vy = o.vy + wny * side * sep + dy * along - (whole ? o.cutPop : 0);
+      child.av = (whole ? 0 : o.av) + side * spinSign * U.rand(CFG.CUT.SPIN[0], CFG.CUT.SPIN[1]);
+      if (child.d >= CFG.PIECES.BAKE_MIN_D) {
+        try { child.bake = SP.bake(o.tex, poly); } catch (e) { child.bake = null; }
+      }
+      G.objs.push(child);
+    }
+    // 表现
+    fx.flash(w0.x, w0.y, w1.x, w1.y, col);
+    fx.juice(mx, my, wnx, wny, whole ? 14 : (o.d > 60 ? 10 : (o.d >= 24 ? 6 : 3)), col);
+    if (whole && !red) fx.stars(mx, my, 3, '#FFF3B0', 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
+    award(o, whole, seg.speed, mx, my, false);
+  }
+
+  function comboMult(n) {
+    var T = CFG.SCORE.COMBO_MULT;
+    for (var i = 0; i < T.length; i++) if (n >= T[i][0]) return T[i][1];
+    return 1;
+  }
+
+  /* 一刀的计分、连击、暴击、图鉴、联想词 */
+  function award(o, whole, speed, mx, my, powder) {
+    var S = CFG.SCORE, root = o.root, now = G.t, spec = o.spec;
+    var n = ++root.cuts;
+    G.combo++; G.comboT = G.D.COMBO_WINDOW;
+    if (G.combo > G.maxCombo) G.maxCombo = G.combo;
+    // 暴击判定
+    var log = G.cutLog, win = CFG.CRIT.MULTI_WINDOW;
+    while (log.length && now - log[0].t > win) log.shift();
+    var roots = {}, distinct = 0, prior = 0, i;
+    for (i = 0; i < log.length; i++) { if (!roots[log[i].root]) { roots[log[i].root] = 1; distinct++; } prior += log[i].pts; }
+    var isNewRoot = !roots[root.id];
+    if (isNewRoot) distinct++;
+    var cool = now - G.lastCrit >= CFG.CRIT.COOLDOWN;
+    var crit = false, showFx = false, bonus = 0;
+    if (whole && speed >= G.D.CRIT_SPEED && cool) { crit = true; showFx = true; }
+    if (isNewRoot && distinct >= CFG.CRIT.MULTI_ROOTS) {
+      if (now <= G.multiUntil) crit = true;                       // 同一窗口内第 4、5 个:翻倍但不再播特效
+      else if (cool) { crit = true; showFx = true; bonus = prior; G.multiUntil = now + win; }
+    }
+    if (showFx) G.lastCrit = now;
+    var pts;
+    if (powder || n > S.BASE.length) pts = S.FLOOR;
+    else pts = Math.round(S.BASE[n - 1] * comboMult(G.combo) * (crit ? S.CRIT_MULT : 1));
+    log.push({ t: now, root: root.id, pts: pts });
+    var extra = bonus;
+    if (whole) {
+      G.sliced++;
+      var id = spec.id;
+      if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += S.NEW_CHAR; }
+      if (I.byId(id) && !/^F\d+$/.test(id)) {
+        var cdx = KG.store.data.codex, was = cdx[id] || 0;
+        cdx[id] = was + 1;
+        if (!was) {
+          G.newItems.push(id);
+          if (KG.ui) KG.ui.discover(id);
+          fx.stars(mx, my, fx.n(10, 0), '#FFF3B0', 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
+          snd.sfx('collect');
+          KG.store.save();
+        }
+      }
+      if ((spec.letter || spec.kind === 'digit') && !spec.shift) { fx.word(spec, mx, my); snd.sfx('word'); }
+    }
+    G.score += pts + extra;
+    if (!G.hideScore()) fx.score(mx, my, pts + extra, spec.color);
+    snd.sfx('slice', { level: G.combo, size: whole ? 1 : U.clamp(o.d / (o.S || 100), 0.05, 0.95), pan: pan(mx) });
+    if (CFG.SCORE.COMBO_TIERS.indexOf(G.combo) >= 0) snd.sfx('combo', { level: G.combo });
+    if (showFx) { fx.crit(mx, my); snd.sfx('crit'); }
+    fx.comboSet(G.combo);
+    if (whole && o.findTarget && G.find && o.findIdx === G.find.idx && (G.find.phase === 'flying' || G.find.phase === 'ask')) findComplete(mx, my);
+  }
+
+  /* ================= 爱心、遗漏、嘭嘭球 ================= */
+  function loseHeart() {
+    G.combo = 0; G.comboT = 0; fx.comboSet(0);
+    if (G.D.HEARTS <= 0) return;
+    G.hearts = Math.max(0, G.hearts - 1);
+    snd.sfx('heartLoss');
+    fx.vignette();
+    if (G.hearts <= 0 && !G.ending) { G.ending = { kind: 'hearts', t: 0 }; snd.hush(); }
+  }
+
+  function explode(o) {
+    o.burst = 0;
+    snd.sfx('bomb', { pan: pan(o.x) });
+    if (G.ending) return;                         // 时间到之后的等待期:只冒烟,不扣心、不结束
+    if (G.D.BOMB_ENDS) {
+      G.combo = 0; fx.comboSet(0);
+      G.ending = { kind: 'bomb', t: 0 }; snd.hush();
+      return;
+    }
+    for (var i = 0; i < G.objs.length; i++) {
+      var q = G.objs[i];
+      if (q === o || q.dead) continue;
+      if (q.type === 'char') {
+        var dx = q.x - o.x, dy = q.y - o.y, l = Math.sqrt(dx * dx + dy * dy) || 1;
+        q.safe = true; q.alpha = 0.6; q.safeT = 0;
+        q.vx += dx / l * CFG.BLOW_SPEED; q.vy += dy / l * CFG.BLOW_SPEED;
+      } else if (q.type === 'bomb' && q.burst < 0) {
+        q.dead = true; fx.puff(q.x, q.y, true);
+      }
+    }
+    loseHeart();
+    G.grace = G.D.MISS_GRACE;
+  }
+
+  function onCharExit(o) {
+    fx.missDust(U.clamp(o.x, 10, CFG.W - 10));
+    if (o.findTarget && G.find) { if (o.findIdx === G.find.idx) findDrop(); return; }
+    if (o.safe || !G.D.MISS || G.ending) return;
+    G.misses++;
+    snd.sfx('miss', { pan: pan(o.x) });
+    if (G.grace <= 0) { loseHeart(); G.grace = G.D.MISS_GRACE; }
+  }
+
+  /* ================= 自动抛出 ================= */
+  function autoInterval() {
+    var A = G.D.AUTO;
+    if (A.KIND === 'range') {
+      var k = Math.floor(G.t / A.STEP_EVERY) * A.STEP;
+      return U.rand(Math.max(A.MIN_LO, A.LO - k), Math.max(A.MIN_HI, A.HI - k));
+    }
+    return Math.max(A.MIN, A.BASE - Math.floor(G.t / A.STEP_EVERY) * A.STEP);
+  }
+  function autoOne() {
+    var onScreen = {};
+    G.objs.forEach(function (o) { if (o.type === 'char') onScreen[o.spec.id] = 1; });
+    var pool = I.pool(G.D.AUTO.POOL).filter(function (id) { return !onScreen[id]; });
+    if (!pool.length) return false;
+    launch(I.byId(U.pick(pool)), G.D, { auto: true });
+    return true;
+  }
+  function updateAuto(dt) {
+    var A = G.D.AUTO;
+    if (!A || G.ending) return;
+    G.autoT -= dt;
+    if (G.autoT > 0) return;
+    if (G.counts().chars >= G.D.MAX_CHARS - 1) { G.autoT = CFG.AUTO_RETRY; return; }
+    autoOne();
+    if (A.DOUBLE_P > 0 && G.t >= A.DOUBLE_AFTER && Math.random() < A.DOUBLE_P && G.counts().chars < G.D.MAX_CHARS - 1) autoOne();
+    G.autoT = autoInterval();
+  }
+  G.autoInterval = function () { return G.D.AUTO ? autoInterval() : 0; };
+
+  /* ================= 找一找 ================= */
+  function initFind() {
+    var d = KG.store.data, pool = I.pool(d.settings.findPool), list = [];
+    var bag = pool.map(function (id) {
+      var w = CFG.FIND.W_OTHER;
+      if (!(d.codex[id] > 0)) w = CFG.FIND.W_UNLIT; else if (d.findWrong[id] > 0) w = CFG.FIND.W_WRONG;
+      return { id: id, w: w };
+    });
+    while (list.length < CFG.FIND.COUNT && bag.length) {
+      var sum = 0, i;
+      for (i = 0; i < bag.length; i++) sum += bag[i].w;
+      var r = Math.random() * sum;
+      for (i = 0; i < bag.length; i++) { r -= bag[i].w; if (r <= 0) break; }
+      i = Math.min(i, bag.length - 1);
+      list.push(bag[i].id); bag.splice(i, 1);
+    }
+    G.find = { list: list, idx: -1, spec: null, errors: 0, drops: 0, lastWrong: -9, phase: 'gap', gapT: 0.4, blinkFrom: 0, results: [], stars: 0, doneAt: -9, shakeAt: -9, askAt: 0 };
+  }
+  function findPrompt(priority) {
+    var F = G.find, s = F.spec;
+    if (KG.store.data.settings.lang === 'en') snd.say('Press ' + s.en, { lang: 'en', priority: priority || 'task' });
+    else snd.say(['请按', s.zh], { lang: 'zh', priority: priority || 'task' });
+  }
+  G.findRepeat = function () { if (G.find && G.find.spec && G.find.phase !== 'gap') findPrompt('task'); };
+  function findNext() {
+    var F = G.find;
+    F.idx++;
+    if (F.idx >= F.list.length) { F.phase = 'done'; F.spec = null; return; }
+    F.spec = I.byId(F.list[F.idx]);
+    F.errors = 0; F.drops = 0; F.phase = 'ask'; F.askAt = U.now();
+    F.blinkFrom = G.t + KG.store.data.settings.findHintDelay;
+    snd.sfx('task');
+    findPrompt();
+    G.noteKey();
+  }
+  function findPress(spec) {
+    var F = G.find;
+    if (!F.spec || F.phase === 'gap' || F.phase === 'done') return 'ignored';
+    if (spec.id === F.spec.id) {
+      var D = G.D;
+      if (F.drops >= CFG.FIND.DROPS_TO_BABY && G.diff !== 'baby') {
+        var B = CFG.DIFF.baby; D = {};
+        Object.keys(G.D).forEach(function (k) { D[k] = G.D[k]; });
+        ['GRAVITY', 'APEX_Y', 'SPREAD_X', 'CHAR_SIZE', 'HIT_SCALE', 'SWING', 'CUT_POP', 'MIN_PIECE'].forEach(function (k) { D[k] = B[k]; });
+      }
+      var r = tryThrow(spec, D, { findTarget: true });
+      if (r === 'thrown') F.phase = 'flying';
+      return r;
+    }
+    if (G.t - F.lastWrong >= CFG.FIND.WRONG_GAP) {
+      F.lastWrong = G.t; F.errors++;
+      var fw = KG.store.data.findWrong;
+      fw[F.spec.id] = (fw[F.spec.id] || 0) + 1;
+      if (KG.store.data.settings.lang === 'en') { snd.say('This is ' + spec.en, { lang: 'en', priority: 'char' }); fx.subtitle('This is ' + spec.en, spec.color.main); }
+      else { snd.say(['这是', spec.zh], { lang: 'zh', priority: 'char' }); fx.subtitle('这是 ' + spec.zh, spec.color.main); }
+    }
+    snd.sfx('wrong');
+    return 'wrong';
+  }
+  function findDrop() {
+    var F = G.find;
+    if (F.phase !== 'flying') return;
+    for (var i = 0; i < G.objs.length; i++) { var q = G.objs[i]; if (!q.dead && q.type === 'char' && q.findTarget && q.findIdx === F.idx && q.y <= q.yExit) return; }
+    F.drops++; F.phase = 'ask'; F.blinkFrom = G.t; F.shakeAt = U.now();
+    if (KG.store.data.settings.lang === 'en') snd.say('Press it again', { lang: 'en', priority: 'task' });
+    else snd.say('再按一次', { lang: 'zh', priority: 'task' });
+  }
+  function findComplete(mx, my) {
+    var F = G.find, R = CFG.FIND.REWARD, rw = R[R.length - 1];
+    for (var i = 0; i < R.length; i++) if (F.errors <= R[i].maxErr) { rw = R[i]; break; }
+    for (var j = 0; j < G.objs.length; j++) if (G.objs[j].findTarget) G.objs[j].findTarget = false;   // 多按出来的不再算目标
+    F.results.push({ id: F.spec.id, stars: rw.stars });
+    F.stars += rw.stars; G.score += rw.bonus;
+    F.phase = 'gap'; F.gapT = CFG.FIND.GAP; F.doneAt = U.now(); F.lastStars = rw.stars;
+    snd.sfx('correct');
+    fx.stars(mx, my, fx.n(16), '#FFD166', 200, 480, 6, 12, 0.6, 0.9, 0.5, 240);
+  }
+  function updateFind(dt) {
+    var F = G.find;
+    if (F.phase === 'gap') {
+      F.gapT -= dt;
+      if (F.gapT <= 0) {
+        if (F.idx >= F.list.length - 1 && F.idx >= 0) { F.phase = 'done'; finish('done'); }
+        else findNext();
+      }
+    }
+  }
+  G.findTargetCodes = function () {
+    var F = G.find;
+    if (!F || !F.spec) return [];
+    return F.spec.id === 'Shift' ? ['ShiftLeft', 'ShiftRight'] : [F.spec.code];
+  };
+
+  /* 键盘绘制参数(目标闪烁、空闲引导、时间到变暗) */
+  G.kbOpts = function () {
+    var o = { reduce: KG.reduced() };
+    if (!G.running) return o;
+    if (G.ending && G.ending.kind === 'time') o.alpha = 0.5;
+    var F = G.find;
+    if (F && F.spec && F.phase === 'ask' && G.t >= F.blinkFrom) {
+      o.target = G.findTargetCodes(); o.targetArrow = true; o.arrowFor = o.target[0]; o.dim = true;
+    } else if (G.idle && G.idle.code && G.idle.until > G.t) o.guide = G.idle.code;
+    return o;
+  };
+
+  function updateIdle(dt) {
+    var D = G.D, Id = G.idle;
+    if (!D.IDLE_GUIDE || G.ending) return;
+    if (G.find && G.find.phase !== 'ask') return;
+    Id.t += dt;
+    if (Id.n >= CFG.IDLE.MAX) return;
+    if (Id.t < (Id.n === 0 ? CFG.IDLE.FIRST : CFG.IDLE.REPEAT)) return;
+    Id.n++; Id.t = 0;
+    if (G.find) {
+      G.find.blinkFrom = Math.min(G.find.blinkFrom, G.t);
+      findPrompt('idle');
+    } else {
+      Id.code = 'Key' + String.fromCharCode(65 + Math.floor(Math.random() * 26));
+      Id.until = G.t + CFG.IDLE.BLINK;
+      if (KG.store.data.settings.lang === 'en') snd.say('Try pressing a key', { lang: 'en', priority: 'idle' });
+      else snd.say('按一个键试试', { lang: 'zh', priority: 'idle' });
+      fx.subtitle(KG.store.data.settings.lang === 'en' ? 'Try pressing a key' : '按一个键试试', '#FFF3B0');
+    }
+  }
+
+  /* ================= 结束 ================= */
+  function finish(kind) {
+    if (!G.running) return;
+    G.running = false;
+    var d = KG.store.data, record = false;
+    if (G.mode === 'find') {
+      if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; record = true; }
+    } else if (G.mode !== 'baby') {
+      if (G.score > (d.best[G.mode] || 0)) { d.best[G.mode] = G.score; record = true; }
+    }
+    KG.store.save();
+    snd.hush();
+    KG.app.roundEnded({
+      mode: G.mode, kind: kind, title: kind === 'done' ? '完成啦！' : '这一局结束啦',
+      score: G.score, maxCombo: G.maxCombo, sliced: G.sliced, misses: G.misses,
+      newItems: G.newItems.slice(), seenList: G.seenList.slice(), record: record,
+      stars: G.find ? G.find.stars : 0, findResults: G.find ? G.find.results.slice() : []
+    });
+  }
+
+  /* ================= 每帧 ================= */
+  function physics(dt, passive) {
+    var objs = G.objs, i, o;
+    for (i = 0; i < objs.length; i++) {
+      o = objs[i];
+      if (o.dead) continue;
+      o.age += dt; if (o.guard > 0) o.guard -= dt;
+      o.vy += o.g * dt;
+      o.x += o.vx * dt; o.y += o.vy * dt;
+      if (o.type === 'char') {
+        o.wobT += dt;
+        if (o.xFix) { var stp = o.xFix * (1 - Math.exp(-dt * 9)); o.x += stp; o.xFix -= stp; if (Math.abs(o.xFix) < 0.5) { o.x += o.xFix; o.xFix = 0; } }
+        if (o.safe) {                         // 被吹走的:淡出,飞出舞台或 1.5 秒后移除,不占名额
+          o.safeT = (o.safeT || 0) + dt;
+          o.alpha = 0.6 * Math.max(0, 1 - o.safeT / CFG.BLOWN_LIFE);
+          if (o.safeT >= CFG.BLOWN_LIFE || o.x < -150 || o.x > CFG.W + 150 || o.y < -200) { o.dead = true; continue; }
+        }
+        o.ang = o.swingA * Math.sin(Math.PI * 2 * o.age / CFG.SWING_PERIOD + o.swingPh) * Math.min(1, o.age / 0.4);
+        if (o.y > o.yExit) { o.dead = true; if (!passive) onCharExit(o); }
+      } else if (o.type === 'fragment') {
+        o.wobT += dt; o.ang += o.av * dt;
+        if (o.dying !== undefined) { o.dying += dt; if (o.dying >= CFG.POWDER_SHRINK) o.dead = true; }
+        if (o.y > Math.max(CFG.PIECES.EXIT_Y, CFG.H + o.R + 10) || o.x < -400 || o.x > CFG.W + 400) o.dead = true;
+      } else {
+        if (o.burst >= 0) {
+          o.burst += dt;
+          if (o.burst >= (KG.reduced() ? 0 : 0.12)) { o.dead = true; fx.puff(o.x, o.y, false); }
+        } else if (o.y > o.yExit) o.dead = true;
+      }
+    }
+  }
+  function evict() {
+    var objs = G.objs, frags = 0, i;
+    for (i = 0; i < objs.length; i++) if (!objs[i].dead && objs[i].type === 'fragment' && objs[i].dying === undefined) frags++;
+    while (frags > CFG.PIECES.MAX) {
+      var pickI = -1, anyI = -1;
+      for (i = 0; i < objs.length; i++) {
+        var o = objs[i];
+        if (o.dead || o.type !== 'fragment' || o.dying !== undefined) continue;
+        if (anyI < 0) anyI = i;
+        if (o.d < CFG.PIECES.SMALL_D) { pickI = i; break; }
+      }
+      if (pickI < 0) pickI = anyI;
+      if (pickI < 0) break;
+      objs[pickI].dead = true;
+      fx.powder(objs[pickI].x, objs[pickI].y, objs[pickI].spec.color, false);
+      frags--;
+    }
+  }
+  function sweep() {
+    var objs = G.objs, j = 0;
+    for (var i = 0; i < objs.length; i++) {
+      if (!objs[i].dead) objs[j++] = objs[i];
+      else if (objs[i].bake) { objs[i].bake.canvas.width = 0; objs[i].bake.canvas.height = 0; objs[i].bake = null; }   // 及时释放烘焙贴图
+    }
+    objs.length = j;
+  }
+
+  /* active = true:完整玩法;false:只让场上的东西继续飘落(结算、回主菜单后的余韵) */
+  G.update = function (dt, active) {
+    if (!active || !G.running) {
+      G.segs.length = 0;
+      physics(dt, true); sweep();
+      fx.update(dt, G.D.GRAVITY);
+      return;
+    }
+    G.t += dt;
+    if (G.grace > 0) G.grace -= dt;
+    if (G.combo > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.combo = 0; fx.comboSet(0); } }
+    processSegments();                      // 先结算本帧切割
+    physics(dt, false);                     // 再判遗漏
+    evict(); sweep();
+    updateAuto(dt);
+    updateIdle(dt);
+    if (G.find && G.running) updateFind(dt);
+    fx.update(dt, G.D.GRAVITY);
+    if (!G.running) return;
+    // 一局时长
+    if (!G.ending && G.D.ROUND_TIME > 0 && G.t >= G.D.ROUND_TIME) {
+      G.ending = { kind: 'time', t: 0 };
+      snd.sfx('timeup');
+    }
+    if (G.ending) {
+      var E = G.ending;
+      E.t += dt;
+      if (E.kind === 'time') {
+        if (G.counts().chars === 0 || E.t >= CFG.ROUND_END_WAIT) finish('done');
+      } else if (E.kind === 'hearts' || E.kind === 'bomb') {
+        if (E.t >= CFG.HEARTS_FADE) { G.objs.length = 0; finish('over'); }
+      }
+    }
+  };
+
+  /* ================= 绘制 ================= */
+  G.draw = function (ctx, now) {
+    var objs = G.objs, fade = 1, red = KG.reduced();
+    if (G.ending && (G.ending.kind === 'hearts' || G.ending.kind === 'bomb')) fade = 1 - U.ease.inQuad(U.clamp(G.ending.t / CFG.HEARTS_FADE, 0, 1));
+    for (var i = 0; i < objs.length; i++) {
+      var o = objs[i];
+      if (o.dead) continue;
+      ctx.save();
+      ctx.globalAlpha = (o.alpha === undefined ? 1 : o.alpha) * fade;
+      ctx.translate(o.x, o.y);
+      if (o.type === 'bomb') {
+        var bs = o.burst >= 0 ? 1 + 0.35 * U.ease.outCubic(Math.min(1, o.burst / 0.12)) : Math.min(1, 0.35 + 0.65 * o.age / 0.18);
+        ctx.scale(bs, bs);
+        SP.drawBomb(ctx, o.R, o.age, o.burst >= 0);
+        ctx.restore();
+        continue;
+      }
+      o.tex.used = now;
+      var w = (red || !o.wobAmp) ? 0 : o.wobAmp * Math.sin(Math.PI * 2 * o.wobT / 0.33) * Math.exp(-o.wobT / o.wobTau);
+      if (o.type === 'char') {
+        var ap = o.age < 0.18 ? 0.35 + 0.65 * (red ? o.age / 0.18 : U.ease.outBack(o.age / 0.18)) : 1;
+        if (o.age < 0.08) ctx.globalAlpha *= o.age / 0.08;
+        if (o.findTarget) {
+          ctx.save();
+          ctx.rotate(now * 60 * DEG); ctx.setLineDash([16, 12]);
+          ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,209,102,0.8)';
+          ctx.beginPath(); ctx.arc(0, 0, o.S * 0.65 * ap, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        ctx.rotate(o.ang);
+        ctx.scale(ap * (1 + w), ap * (1 - w));
+        ctx.drawImage(o.tex.canvas, o.tex.ox, o.tex.oy, o.tex.w, o.tex.h);
+      } else {
+        ctx.rotate(o.ang);
+        if (o.dying !== undefined) { var ds = 1 - U.ease.inQuad(Math.min(1, o.dying / CFG.POWDER_SHRINK)); ctx.scale(ds, ds); }
+        else if (w) ctx.scale(1 + w, 1 - w);
+        if (o.bake) {
+          ctx.drawImage(o.bake.canvas, o.bake.x - o.cx, o.bake.y - o.cy, o.bake.w, o.bake.h);
+        } else {
+          var p = o.poly;
+          ctx.beginPath();
+          for (var k = 0; k < p.length; k++) { if (k === 0) ctx.moveTo(p[k].x - o.cx, p[k].y - o.cy); else ctx.lineTo(p[k].x - o.cx, p[k].y - o.cy); }
+          ctx.closePath(); ctx.clip();
+          ctx.drawImage(o.tex.canvas, o.tex.ox - o.cx, o.tex.oy - o.cy, o.tex.w, o.tex.h);
+        }
+      }
+      ctx.restore();
+    }
+  };
+
+  /* 测试与调试用:手动抛出 */
+  G.debugThrow = function (code, shift) {
+    var key = (KG.KEYS || {})[code];
+    return key ? G.press(key, !!shift) : 'ignored';
+  };
+})();
