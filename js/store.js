@@ -25,7 +25,7 @@
     lang: ['zh', 'en'], findPool: ['letters', 'digits', 'alnum', 'all'], findHintDelay: [0, 4],
     restMinutes: [10, 15, 20, 0], kbStyle: ['auto', 'mac', 'win'], reduceMotion: ['auto', 'on', 'off']
   };
-  var MODES = ['baby', 'easy', 'normal', 'hard', 'find'];
+  var MODES = ['baby', 'easy', 'normal', 'hard', 'find', 'auto'];
 
   function num(v, d, lo, hi) { v = Number(v); return (isFinite(v) && v >= lo && v <= hi) ? v : d; }
   function counts(o) {
@@ -48,7 +48,7 @@
     ['muted', 'speech', 'music'].forEach(function (k) { if (typeof s[k] === 'boolean') ds[k] = s[k]; });
     Object.keys(ENUMS).forEach(function (k) { if (ENUMS[k].indexOf(s[k]) >= 0) ds[k] = s[k]; });
     if (MODES.indexOf(raw.lastMode) >= 0) d.lastMode = raw.lastMode;
-    if (MODES.indexOf(raw.lastDiff) >= 0 && raw.lastDiff !== 'find') d.lastDiff = raw.lastDiff;
+    if (MODES.indexOf(raw.lastDiff) >= 0 && raw.lastDiff !== 'find' && raw.lastDiff !== 'auto') d.lastDiff = raw.lastDiff;
     d.codex = counts(raw.codex);
     d.findWrong = counts(raw.findWrong);
     var b = (raw.best && typeof raw.best === 'object') ? raw.best : {};

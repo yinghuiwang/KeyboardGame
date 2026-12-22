@@ -28,7 +28,8 @@
     { m: 'easy', ico: '🐢', name: '简单', age: '4–5 岁', bg: '#6CC8FF', hearts: 5, bombs: 1 },
     { m: 'normal', ico: '🐇', name: '普通', age: '5–6 岁', bg: '#FFC531', hearts: 3, bombs: 2 },
     { m: 'hard', ico: '🚀', name: '挑战', age: '6–7 岁', bg: '#FF8A5C', hearts: 3, bombs: 3 },
-    { m: 'find', ico: '🔍', name: '找一找', age: '3–7 岁', bg: '#D7CBFF', stars: 3, i2: '听到就去找' }
+    { m: 'find', ico: '🔍', name: '找一找', age: '3–7 岁', bg: '#D7CBFF', stars: 3, i2: '听到就去找' },
+    { m: 'auto', ico: '☄️', name: '自动抛', age: '2–7 岁', bg: '#FF7EC0', i1: '不用按键', i2: '只管切' }
   ];
 
   function capHtml(id, extra) {
@@ -73,7 +74,7 @@
       if (m.hearts) { i1 = ''; for (k = 0; k < m.hearts; k++) i1 += '<span class="h" style="fill:#FF5C6C;stroke:#fff">' + HEART + '</span>'; }
       if (m.stars) { i1 = ''; for (k = 0; k < m.stars; k++) i1 += '<span class="star em">⭐</span>'; }
       if (m.bombs) { i2 = ''; for (k = 0; k < m.bombs; k++) i2 += '<span class="spiky"><i></i><i></i></span>'; }
-      h.push('<div class="card" data-mode="' + m.m + '" style="left:' + (60 + 236 * i) + 'px;background:' + m.bg + ';box-shadow:0 8px 0 ' + U.mix(m.bg, '#1E2152', 0.3) + '">',
+      h.push('<div class="card" data-mode="' + m.m + '" style="left:' + (41 + 202 * i) + 'px;background:' + m.bg + ';box-shadow:0 8px 0 ' + U.mix(m.bg, '#1E2152', 0.3) + '">',
         '<div class="ico em">' + m.ico + '</div><div class="name">' + m.name + '</div><div class="age">' + m.age + '</div>',
         '<div class="i1">' + i1 + '</div><div class="i2">' + i2 + '</div></div>');
     });
@@ -374,7 +375,7 @@
     var gr = total > 0 && G.grace > 0 && G.running;
     if (gr !== hud.grace) { hud.grace = gr; $('grace').classList.toggle('on', gr); }
     // 胶囊
-    var val = G.mode === 'baby' ? G.sliced : (G.mode === 'find' ? (G.find ? G.find.stars : 0) : G.score);
+    var val = G.hideScore() ? G.sliced : (G.mode === 'find' ? (G.find ? G.find.stars : 0) : G.score);
     if (val !== hud.cap) {
       var cn = $('capNum');
       cn.textContent = val;
@@ -440,13 +441,14 @@
   ui.showResult = function (sum) {
     var el = $('result'), h = [], i, mid = '';
     var big, target;
-    if (sum.mode === 'baby') { target = sum.sliced; big = '<small>切开了 </small><span class="n num">0</span><small> 个</small>'; }
+    var plain = sum.mode === 'baby' || sum.mode === 'auto';      // 宝宝、自动抛:不显示分数
+    if (plain) { target = sum.sliced; big = '<small>切开了 </small><span class="n num">0</span><small> 个</small>'; }
     else if (sum.mode === 'find') { target = sum.stars; big = '<span class="em" style="font-size:72px">⭐</span> <span class="n num">0</span><small class="s44 num"> / ' + (CFG.FIND.COUNT * 3) + '</small>'; }
     else { target = sum.score; big = '<span class="n num">0</span>'; }
     h.push('<h2>' + esc(sum.title) + '</h2>' + dudu(44));
     h.push('<div class="rec"><span class="em">🎉</span> 新纪录 <span class="em">🎉</span></div>');
     h.push('<div class="big">' + big + '</div>');
-    if (sum.mode === 'baby') {
+    if (plain) {
       var seen = sum.seenList.filter(function (id) { return !!I.byId(id); });
       if (seen.length) {
         mid = '<div class="cap-title">认识了这些</div><div class="caps baby">';

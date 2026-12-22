@@ -200,8 +200,8 @@
 
   function drawReady(now) {
     var t = app.readyTotal - app.readyT, red = KG.reduced();
-    var text = app.readyKind === 'resume' ? '准备…' : (G.mode === 'find' ? '听一听，找到它' : '按键盘上任意一个键');
-    var emoji = app.readyKind === 'resume' ? '' : (G.mode === 'find' ? '🔍' : '⌨️');
+    var text = app.readyKind === 'resume' ? '准备…' : (G.mode === 'find' ? '听一听，找到它' : (G.mode === 'auto' ? '看一看，听一听，切开它' : '按键盘上任意一个键'));
+    var emoji = app.readyKind === 'resume' ? '' : (G.mode === 'find' ? '🔍' : (G.mode === 'auto' ? '☄️' : '⌨️'));
     var size = app.readyKind === 'resume' ? 72 : 52;
     var sc = (red || t >= 0.25) ? 1 : 0.6 + 0.4 * U.ease.outBack(t / 0.25);
     var a = Math.min(1, t / 0.12, app.readyT / 0.2);
@@ -322,11 +322,12 @@
         combo: G.combo, objects: objs, fragments: c.frags, particles: fx.count(), fps: app.fps,
         time: G.t, misses: G.misses, sliced: G.sliced, maxCombo: G.maxCombo, scale: view.s,
         find: G.find ? { index: G.find.idx, target: G.find.spec ? G.find.spec.id : null, code: G.find.spec ? G.find.spec.code : null, phase: G.find.phase, stars: G.find.stars } : null,
+        diff: G.diff, autoThrows: G.autoCount || 0,
         litKeys: kb.litCodes()
       };
     },
     start: function (mode) {
-      if (['baby', 'easy', 'normal', 'hard', 'find'].indexOf(mode) < 0) mode = 'easy';
+      if (['baby', 'easy', 'normal', 'hard', 'find', 'auto'].indexOf(mode) < 0) mode = 'easy';
       app.unlock();
       app.startMode(mode, true);
       return true;

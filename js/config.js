@@ -57,6 +57,28 @@
         COMBO_WINDOW: 1.0, CRIT_SPEED: 2600, MIN_PIECE: 8, PIECE_GUARD: 0.10, IDLE_GUIDE: false
       }
     },
+    /* "自动抛"模式(mode id: auto):物理取 lastDiff(宝宝 → 宝宝档,否则简单档),其余规则如下 */
+    AUTO_MODE: {
+      ROUND_TIME: 180,          // 一局时长(秒)
+      MAX_CHARS: 3,             // 同屏整字符上限,达到时顺延
+      FIRST: 1.0,               // 开局后多久抛第一个(秒)
+      INTERVAL: { baby: 2.6, easy: 2.0 },   // 抛出间隔(秒),按所用物理档
+      JITTER: 0.2,              // 间隔随机 ±20%
+      RETRY: 0.4,               // 同屏已满时多久后再试
+      FLASH: 0.8                // 键位高亮时长(秒),比普通档的 0.3 长,让孩子看得到键位
+    },
+    /* 自动选字(自动抛模式、宝宝档空闲自动抛共用) */
+    AUTO_PICK: {
+      ALNUM_P: 0.8,             // 字母、数字占比;其余为符号(含上档)和功能键
+      UNLIT_P: 0.75,            // 本类里有没点亮的图鉴项时,优先抛它们的概率
+      NO_REPEAT: 6              // 最近 6 个不重复
+    },
+    /* 宝宝档空闲自动抛 */
+    BABY_AUTO: {
+      IDLE: 5,                  // 连续多少秒没按键后开始(开局头 5 秒因此也不抛)
+      LO: 6, HI: 9,             // 之后每隔 6–9 秒抛一个(场上有整字符时顺延)
+      GUIDE_QUIET: 1.5          // 空闲引导语前后 1.5 秒内不抛
+    },
     SWING_PERIOD: 1.6,          // 整字摇摆周期(秒)
     KEY_COOLDOWN: 0.3,          // 同一个键两次抛出最小间隔
     AUTO_RETRY: 0.5,

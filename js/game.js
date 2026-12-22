@@ -31,6 +31,13 @@
       D.MAX_CHARS = CFG.FIND.MAX_CHARS; D.COMBO_WINDOW = CFG.FIND.COMBO_WINDOW;
       D.HEARTS = 0; D.MISS = false; D.BOMB_P = 0; D.MAX_BOMBS = 0; D.AUTO = null; D.ROUND_TIME = 0; D.IDLE_GUIDE = true;
       G.D = D;
+    } else if (mode === 'auto') {            // 自动抛:物理同找一找的取法;无心、无球、不计遗漏、180 秒
+      G.diff = d.lastDiff === 'baby' ? 'baby' : 'easy';
+      var baseA = CFG.DIFF[G.diff], DA = {};
+      Object.keys(baseA).forEach(function (k) { DA[k] = baseA[k]; });
+      DA.MAX_CHARS = CFG.AUTO_MODE.MAX_CHARS; DA.HEARTS = 0; DA.MISS = false; DA.MISS_GRACE = 0;
+      DA.BOMB_P = 0; DA.MAX_BOMBS = 0; DA.AUTO = null; DA.ROUND_TIME = CFG.AUTO_MODE.ROUND_TIME; DA.IDLE_GUIDE = false;
+      G.D = DA;
     } else {
       G.diff = mode; G.D = CFG.DIFF[mode];
       d.lastDiff = mode;
@@ -43,6 +50,9 @@
     G.seen = {}; G.seenList = []; G.newItems = [];
     G.cutLog = []; G.lastCrit = -9; G.multiUntil = -9;
     G.autoT = G.D.AUTO ? G.D.AUTO.START : 0;
+    G.autoM = mode === 'auto' ? { t: CFG.AUTO_MODE.FIRST } : null;         // 自动抛模式的计时
+    G.babyAuto = mode === 'baby' ? { idle: 0, next: 0, on: false } : null;  // 宝宝档空闲自动抛
+    G.autoRecent = []; G.autoCount = 0; G.autoLog = [];
     G.idle = { t: 0, n: 0, until: -1, code: null };
     G.timeUpDone = false;
     G.running = true;
@@ -52,7 +62,7 @@
     if (mode === 'find') initFind();
   };
 
-  G.hideScore = function () { return G.mode === 'baby'; };
+  G.hideScore = function () { return G.mode === 'baby' || G.mode === 'auto'; };
   G.counts = function () {
     var c = { chars: 0, frags: 0, bombs: 0 };
     for (var i = 0; i < G.objs.length; i++) {
@@ -110,7 +120,10 @@
     if (opt.auto && G.D.AUTO && G.D.AUTO.SPEAK_IDLE_ONLY) so.onlyIfIdle = true;
     snd.say(sp.text, so);
     fx.subtitle(I.caption(spec), spec.color.main);
-    if (opt.auto && spec.rect) kb.flash(spec.code, 'auto', 0.3);
+    if (opt.auto && spec.rect) {
+      kb.flash(spec.code, 'auto', opt.flash || 0.3);
+      if (spec.shift) kb.flash('ShiftLeft', 'auto', opt.flash || 0.3);       // 上档符号:同时点亮 Shift
+    }
     maybeBomb(x0, D);
     return o;
   }
@@ -156,7 +169,10 @@
     if (G.mode === 'find') return findPress(spec);
     return tryThrow(spec, G.D);
   };
-  G.noteKey = function () { if (G.idle) { G.idle.t = 0; G.idle.n = 0; G.idle.until = -1; } };
+  G.noteKey = function () {
+    if (G.idle) { G.idle.t = 0; G.idle.n = 0; G.idle.until = -1; }
+    if (G.babyAuto) { G.babyAuto.idle = 0; G.babyAuto.on = false; }          // 一按键:空闲清零,自动抛停下
+  };
 
   /* ================= 切割 ================= */
   G.addSegment = function (x0, y0, x1, y1, speed, dx, dy) {
@@ -399,6 +415,77 @@
   }
   G.autoInterval = function () { return G.D.AUTO ? autoInterval() : 0; };
 
+  /* ---------- 自动选字(自动抛模式、宝宝档空闲自动抛共用) ----------
+   * 字母数字约 80%,其余为符号(含上档)和功能键;优先没点亮的;最近几个和场上已有的不重复;只取虚拟键盘上有键位的 */
+  var autoPools = null, autoPoolsFor = null;
+  function buildAutoPools() {
+    var al = [], ot = [], seen = {};
+    function add(list, id) { var sp = I.byId(id); if (sp && sp.rect && sp.launch && !seen[id]) { seen[id] = 1; list.push(id); } }
+    I.pool('alnum').forEach(function (id) { add(al, id); });
+    I.groups().forEach(function (g) { (g.items || []).forEach(function (id) { add(ot, id); }); });
+    I.FN_IDS.forEach(function (id) { add(ot, id); });
+    autoPools = { alnum: al, other: ot }; autoPoolsFor = I.byId('A');
+  }
+  function pickAuto() {
+    if (!autoPools || autoPoolsFor !== I.byId('A')) buildAutoPools();          // 键盘样式切换后索引会重建
+    var P = CFG.AUTO_PICK, codex = KG.store.data.codex, block = {}, i;
+    for (i = 0; i < G.objs.length; i++) if (!G.objs[i].dead && G.objs[i].type === 'char') block[G.objs[i].spec.id] = 1;
+    for (i = 0; i < G.autoRecent.length; i++) block[G.autoRecent[i]] = 1;
+    function from(list) {
+      var ok = list.filter(function (id) { return !block[id]; });
+      if (!ok.length) return null;
+      var unlit = ok.filter(function (id) { return !(codex[id] > 0); });
+      return U.pick(unlit.length && Math.random() < P.UNLIT_P ? unlit : ok);
+    }
+    var first = Math.random() < P.ALNUM_P ? 'alnum' : 'other';
+    var id = from(autoPools[first]) || from(autoPools[first === 'alnum' ? 'other' : 'alnum']);
+    return id ? I.byId(id) : null;
+  }
+  function autoThrow() {
+    var spec = pickAuto();
+    if (!spec) return false;
+    launch(spec, G.D, { auto: true, flash: CFG.AUTO_MODE.FLASH });           // 朗读走正常优先级(不带 onlyIfIdle)
+    G.autoRecent.push(spec.id);
+    if (G.autoRecent.length > CFG.AUTO_PICK.NO_REPEAT) G.autoRecent.shift();
+    G.autoCount++; G.autoLog.push({ t: G.t, id: spec.id, shift: !!spec.shift });
+    if (G.autoLog.length > 200) G.autoLog.shift();
+    return true;
+  }
+  function updateAutoMode(dt) {
+    var M = G.autoM, A = CFG.AUTO_MODE;
+    if (!M || G.ending) return;
+    M.t -= dt;
+    if (M.t > 0) return;
+    if (G.counts().chars >= G.D.MAX_CHARS) { M.t = A.RETRY; return; }         // 同屏已满:顺延
+    autoThrow();
+    M.t = (A.INTERVAL[G.diff] || A.INTERVAL.easy) * U.rand(1 - A.JITTER, 1 + A.JITTER);
+  }
+  /* 距离空闲引导语(10/30/50 秒)前后 GUIDE_QUIET 秒之内 */
+  function guideIn() {                        // 距下一次引导语还有几秒;不会再有则 Infinity
+    var Id = G.idle;
+    if (!G.D.IDLE_GUIDE || Id.n >= CFG.IDLE.MAX) return Infinity;
+    return (Id.n === 0 ? CFG.IDLE.FIRST : CFG.IDLE.REPEAT) - Id.t;
+  }
+  function updateBabyAuto(dt) {
+    var B = G.babyAuto, C = CFG.BABY_AUTO;
+    if (!B || G.ending) return;
+    B.idle += dt;
+    if (B.idle < C.IDLE) return;
+    if (!B.on) { B.on = true; B.next = 0; }
+    B.next -= dt;
+    if (B.next > 0) return;
+    var q = C.GUIDE_QUIET, gi = guideIn();
+    if (gi < q || (G.idle.n > 0 && G.idle.t < q)) return;                     // 引导语前后:先不抛
+    if (G.counts().chars > 0) return;                                         // 场上还有整字符:等它走完
+    if (!autoThrow()) return;
+    var r = U.rand(C.LO, C.HI);
+    gi = guideIn();
+    if (r > gi - q && r < gi + q) {                                           // 下一次正好撞上引导语:在 6–9 秒内挪开
+      if (gi - q - 0.05 >= C.LO) r = gi - q - 0.05; else if (gi + q + 0.05 <= C.HI) r = gi + q + 0.05;
+    }
+    B.next = r;
+  }
+
   /* ================= 找一找 ================= */
   function initFind() {
     var d = KG.store.data, pool = I.pool(d.settings.findPool), list = [];
@@ -531,7 +618,7 @@
     var d = KG.store.data, record = false;
     if (G.mode === 'find') {
       if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; record = true; }
-    } else if (G.mode !== 'baby') {
+    } else if (G.mode !== 'baby' && G.mode !== 'auto') {
       if (G.score > (d.best[G.mode] || 0)) { d.best[G.mode] = G.score; record = true; }
     }
     KG.store.save();
@@ -618,6 +705,8 @@
     evict(); sweep();
     updateAuto(dt);
     updateIdle(dt);
+    updateAutoMode(dt);
+    updateBabyAuto(dt);
     if (G.find && G.running) updateFind(dt);
     fx.update(dt, G.D.GRAVITY);
     if (!G.running) return;
