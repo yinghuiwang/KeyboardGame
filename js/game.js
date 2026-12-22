@@ -504,10 +504,14 @@
     }
     G.find = { list: list, idx: -1, spec: null, errors: 0, drops: 0, lastWrong: -9, phase: 'gap', gapT: 0.4, blinkFrom: 0, results: [], stars: 0, doneAt: -9, shakeAt: -9, askAt: 0 };
   }
+  /* "请按 X""这是 X"这类带字符名的句子:英文是一整句(有对应片段),中文分两段读 */
+  function sayWith(key, spec, priority) {
+    if (KG.i18n.en()) snd.say(KG.t(key, { x: spec.en }), { lang: 'en', priority: priority });
+    else snd.say([KG.t(key), spec.zh], { lang: 'zh', priority: priority });
+  }
   function findPrompt(priority) {
     var F = G.find, s = F.spec;
-    if (KG.store.data.settings.lang === 'en') snd.say('Press ' + s.en, { lang: 'en', priority: priority || 'task' });
-    else snd.say(['请按', s.zh], { lang: 'zh', priority: priority || 'task' });
+    sayWith('say.press', s, priority || 'task');
   }
   G.findRepeat = function () { if (G.find && G.find.spec && G.find.phase !== 'gap') findPrompt('task'); };
   function findNext() {
@@ -539,8 +543,8 @@
       F.lastWrong = G.t; F.errors++;
       var fw = KG.store.data.findWrong;
       fw[F.spec.id] = (fw[F.spec.id] || 0) + 1;
-      if (KG.store.data.settings.lang === 'en') { snd.say('This is ' + spec.en, { lang: 'en', priority: 'char' }); fx.subtitle('This is ' + spec.en, spec.color.main); }
-      else { snd.say(['这是', spec.zh], { lang: 'zh', priority: 'char' }); fx.subtitle('这是 ' + spec.zh, spec.color.main); }
+      sayWith('say.thisIs', spec, 'char');
+      fx.subtitle(KG.t('find.thisIs', { x: I.caption(spec) }), spec.color.main);
     }
     snd.sfx('wrong');
     return 'wrong';
@@ -550,8 +554,7 @@
     if (F.phase !== 'flying') return;
     for (var i = 0; i < G.objs.length; i++) { var q = G.objs[i]; if (!q.dead && q.type === 'char' && q.findTarget && q.findIdx === F.idx && q.y <= q.yExit) return; }
     F.drops++; F.phase = 'ask'; F.blinkFrom = G.t; F.shakeAt = U.now();
-    if (KG.store.data.settings.lang === 'en') snd.say('Press it again', { lang: 'en', priority: 'task' });
-    else snd.say('再按一次', { lang: 'zh', priority: 'task' });
+    snd.say(KG.t('say.again'), { lang: KG.i18n.lang(), priority: 'task' });
   }
   function findComplete(mx, my) {
     var F = G.find, R = CFG.FIND.REWARD, rw = R[R.length - 1];
@@ -605,9 +608,8 @@
     } else {
       Id.code = 'Key' + String.fromCharCode(65 + Math.floor(Math.random() * 26));
       Id.until = G.t + CFG.IDLE.BLINK;
-      if (KG.store.data.settings.lang === 'en') snd.say('Try pressing a key', { lang: 'en', priority: 'idle' });
-      else snd.say('按一个键试试', { lang: 'zh', priority: 'idle' });
-      fx.subtitle(KG.store.data.settings.lang === 'en' ? 'Try pressing a key' : '按一个键试试', '#FFF3B0');
+      snd.say(KG.t('say.try'), { lang: KG.i18n.lang(), priority: 'idle' });
+      fx.subtitle(KG.t('idle.try'), '#FFF3B0');
     }
   }
 
@@ -624,7 +626,7 @@
     KG.store.save();
     snd.hush();
     KG.app.roundEnded({
-      mode: G.mode, kind: kind, title: kind === 'done' ? '完成啦！' : '这一局结束啦',
+      mode: G.mode, kind: kind,
       score: G.score, maxCombo: G.maxCombo, sliced: G.sliced, misses: G.misses,
       newItems: G.newItems.slice(), seenList: G.seenList.slice(), record: record,
       stars: G.find ? G.find.stars : 0, findResults: G.find ? G.find.results.slice() : []

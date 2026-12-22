@@ -34,6 +34,16 @@
     });
     I.applyKbStyle();
   };
+  /* 切换语言:界面和朗读一起换,立即生效并存档 */
+  app.setLang = function (lang) {
+    var s = KG.store.data.settings;
+    lang = lang === 'zh' ? 'zh' : 'en';
+    if (s.lang !== lang) snd.hush();
+    s.lang = lang; s.langSet = true;     // 用户明确选过:此后不再跟随浏览器语言
+    KG.store.save();
+    I.resetIndex();                      // 功能键果冻下方的小字随语言变
+    ui.applyLang();
+  };
   function scene() {
     var st = app.state;
     audio(function (a) { if (a.music && a.music.setScene) a.music.setScene((st === 'playing' || st === 'ready') ? 'game' : (st === 'paused' ? 'pause' : 'menu')); });
@@ -118,7 +128,7 @@
       app.go('rest');
       audio(function (a) { a.music.stop(); });
       snd.sfx('rest');
-      snd.say(KG.store.data.settings.lang === 'en' ? 'Rest your eyes. Look far away.' : '眼睛休息一下，看看远处', { lang: KG.store.data.settings.lang === 'en' ? 'en' : 'zh', priority: 'task' });
+      snd.say(KG.t('say.rest'), { lang: KG.i18n.lang(), priority: 'task' });
       return;
     }
     if (what === 'again') app.startMode(G.mode); else app.toMenu();
@@ -200,7 +210,7 @@
 
   function drawReady(now) {
     var t = app.readyTotal - app.readyT, red = KG.reduced();
-    var text = app.readyKind === 'resume' ? '准备…' : (G.mode === 'find' ? '听一听，找到它' : (G.mode === 'auto' ? '看一看，听一听，切开它' : '按键盘上任意一个键'));
+    var text = KG.t(app.readyKind === 'resume' ? 'ready.resume' : (G.mode === 'find' ? 'ready.find' : (G.mode === 'auto' ? 'ready.auto' : 'ready.keys')));
     var emoji = app.readyKind === 'resume' ? '' : (G.mode === 'find' ? '🔍' : (G.mode === 'auto' ? '☄️' : '⌨️'));
     var size = app.readyKind === 'resume' ? 72 : 52;
     var sc = (red || t >= 0.25) ? 1 : 0.6 + 0.4 * U.ease.outBack(t / 0.25);
@@ -208,7 +218,7 @@
     ctx.save();
     ctx.globalAlpha = Math.max(0, a); ctx.translate(640, 250); ctx.scale(sc, sc);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = SP.font(size, 'cjk');
+    ctx.font = SP.uiFont(size);
     var tw = ctx.measureText(text).width, ew = emoji ? size + 14 : 0;
     fx.strokeFill(ctx, text, ew / 2, 0, '#FFFFFF', C.ink, 10);
     if (emoji) { ctx.font = size + 'px ' + SP.EMOJI; ctx.fillStyle = '#000'; ctx.fillText(emoji, -tw / 2 - 7, 2); }

@@ -1,121 +1,130 @@
-# 字母果冻星 · 键盘切切乐
+# Jelly Letters · Keyboard Slice Fun
 
-面向 2–7 岁儿童的键盘启蒙网页游戏。按下键盘上任意一个键,对应的"字母果冻"就从屏幕下方虚拟键盘的那个键位弹起来,同时读出它的名字;移动鼠标划过就能把它切开,碎片还能继续切,越切越碎,直到变成糖粉。孩子在乱按乱划中认识字母、数字、符号和它们在键盘上的位置。
+English | [简体中文](README.zh-CN.md)
 
-![主菜单](docs/images/menu.png)
+A keyboard discovery game for children aged 2–7 that runs in the browser. Press any key and a "letter jelly" pops up from that key's position on the on-screen keyboard while a voice says its name. Sweep the mouse across the jelly to slice it; the pieces can be sliced again and again until they turn into sugar dust. By mashing keys and swiping around, children learn letters, digits, symbols and where each one lives on the keyboard.
 
-| 游戏中 | 连击、暴击与联想词 |
+![Main menu](docs/images/menu.png)
+
+| In play | Combos, crits and word bubbles |
 |---|---|
-| ![游戏中](docs/images/play.png) | ![切开](docs/images/slice.png) |
+| ![In play](docs/images/play.png) | ![Slicing](docs/images/slice.png) |
 
-## 怎么玩
+## Getting started
 
-不需要安装,也不需要联网。
+Nothing to install, and no network connection is needed.
 
-- **直接玩**:下载仓库后双击 `index.html`,建议用 Chrome 并点右上角的全屏按钮。
-- **单文件版**:运行 `node tools/build.js`,生成 `dist/字母果冻星.html`。样式、脚本和语音都内置在这一个文件里,可以单独拷给别人。
+- **Play directly**: download the repository and double-click `index.html`. Chrome is recommended; click the fullscreen button in the top-right corner.
+- **Single-file build**: run `node tools/build.js` to produce `dist/字母果冻星.html`. Styles, scripts and voice clips are minified and embedded in that one file, so it can be shared on its own. Minification uses esbuild through `npx` (downloaded on first run); pass `--no-minify` to skip it.
 
-操作只有两样:按键盘,动鼠标(不用点击)。
+There are only two controls: press keys, and move the mouse (no clicking).
 
-## 玩法
+## Languages
 
-- **按键抛出**:字符从虚拟键盘上对应的键位飞出,键位同步高亮,并朗读字符名。
-- **划过切开**:沿鼠标划过的方向真实切成两块,每块保留原字符对应的那部分。
-- **无限切分**:碎片可以继续切,小到一定程度化成糖粉。
-- **连击**:短时间内连续切中累计连击,音调沿五声音阶逐级升高。
-- **暴击**:一刀切中三个不同字符,或快速划过整个字符时触发,得分翻倍。
-- **遗漏**:整个字符一刀没切就落下,扣一颗爱心;碎片落下不扣。
-- **嘭嘭球**:混在字符里的瞌睡刺球,不能切,碰到会扣爱心。只冒一团烟,没有火光和闪屏。
-- **联想词**:字母第一次被切开时弹出气泡,如 A → 🍎 Apple 苹果。
+The interface and the voice are available in English and Simplified Chinese. The game starts in the browser's language (Chinese for `zh` locales, English for everything else). Tap the language button on the main menu to switch, or change it in the parent settings; your choice is remembered.
 
-## 模式
+## Gameplay
 
-| 模式 | 适合 | 特点 |
+- **Press to launch**: the character flies out of its own key on the on-screen keyboard, the key lights up, and its name is read aloud.
+- **Swipe to slice**: the jelly is cut along the direction of the swipe into two real halves, each keeping its part of the character.
+- **Endless slicing**: pieces can be cut again; once small enough they dissolve into sugar dust.
+- **Combos**: quick consecutive slices build a combo, and the sound climbs a pentatonic scale.
+- **Crits** (shown as "Super!"): slicing three different characters in one swipe, or a fast swipe through a whole character, doubles the score.
+- **Misses**: a whole character that falls without a single cut costs one heart; falling pieces cost nothing.
+- **Boomballs**: sleepy spiky balls mixed in with the characters. They cannot be sliced, and touching one costs a heart. They only puff a little smoke, with no fire and no screen flash.
+- **Word bubbles**: the first slice of a letter pops up a bubble such as A → 🍎 Apple.
+
+## Modes
+
+| Mode | Ages | What it is |
 |---|---|---|
-| 宝宝 | 2–3 岁 | 很慢、字很大,没有爱心和嘭嘭球,不会输;一会儿没按键会自动抛出字符 |
-| 简单 | 4–5 岁 | 慢速,5 颗爱心,少量嘭嘭球 |
-| 普通 | 5–6 岁 | 中速,3 颗爱心,系统偶尔自动抛出 |
-| 挑战 | 6–7 岁 | 快速,3 颗爱心,系统持续抛出并逐步加速,碰到嘭嘭球直接结束 |
-| 找一找 | 3–7 岁 | 听到"请按 A"后找到并按下那个键,再切开;一局 10 题,按表现给星 |
-| 自动抛 | 2–7 岁 | 不用按键,系统持续抛出字符并朗读,只管切 |
+| Baby | 2–3 | Very slow, very large characters, no hearts or Boomballs, cannot be lost; launches characters by itself after a short idle period |
+| Easy | 4–5 | Slow, 5 hearts, a few Boomballs |
+| Normal | 5–6 | Medium speed, 3 hearts, the game occasionally launches characters by itself |
+| Hard | 6–7 | Fast, 3 hearts, the game keeps launching characters and speeds up; touching a Boomball ends the round |
+| Find It | 3–7 | Hear "Press A", find and press that key, then slice it; 10 questions per round, with stars for accuracy |
+| Auto | 2–7 | No key presses needed: the game keeps launching and naming characters, and the child just slices |
 
-宝宝、简单和自动抛模式一局 180 秒。
+A round lasts 180 seconds in Baby, Easy and Auto.
 
-## 其他功能
+## Other features
 
-- **果冻图鉴**:切开过的字母、数字、符号、功能键共 77 项,点亮后可查看读音、联想词和键位。
-- **语音**:预生成的女孩声音片段,中文读符号名和提示语,英文读字母和单词;可切换朗读语言。
-- **家长设置**:音量、背景音乐、朗读语言、减弱动效、休息提醒等。进入设置、退出游戏等入口需要长按,防止孩子误触。
-- **护眼**:深色背景,无全屏闪烁;累计游玩一段时间后在结算时提醒休息。
-- **存档**:图鉴、最高分和设置保存在浏览器本地。
+- **Jelly Book**: a collection of 77 letters, digits, symbols and function keys. Each one lights up once sliced and shows its pronunciation, word and key position.
+- **Voice**: pre-generated clips in a girl's voice. In English mode everything is read in English; in Chinese mode letters are read by their English names while digits, symbols and prompts are read in Chinese.
+- **Parent settings**: language, volume, background music, reduced motion, break reminders and more. Entering settings and leaving a round require a long press, so children do not trigger them by accident.
+- **Easy on the eyes**: dark background and no full-screen flashing; after a period of accumulated play, a break reminder appears at the end of a round.
+- **Saved progress**: the Jelly Book, high scores and settings are stored locally in the browser.
 
-## 按键说明
+## Keys
 
-- 字母、数字、符号、空格、回车、退格、Tab、方向键、F1–F12 都会抛出对应字符。
-- 按住 Shift 再按键,抛出上档符号(如 `!` `@` `#`);单独敲一下 Shift 抛出 ⇧。
-- Command、Control、Option、CapsLock 只高亮和朗读,不抛出;按住它们时游戏不拦截,浏览器和系统快捷键照常可用。
-- Esc 暂停。
-- 按键按物理键位识别,开着中文输入法也能玩。
+- Letters, digits, symbols, Space, Enter, Backspace, Tab, the arrow keys and F1–F12 all launch their character.
+- Holding Shift while pressing a key launches the shifted symbol (such as `!` `@` `#`); tapping Shift alone launches ⇧.
+- Command, Control, Option and CapsLock only light up and are read aloud; they launch nothing. While one of them is held, the game does not intercept keys, so browser and system shortcuts keep working.
+- Esc pauses.
+- Keys are recognised by physical position, so the game works even with a Chinese input method switched on.
 
-网页拦不住 Cmd+Q、Cmd+W、Cmd+Tab 这类系统快捷键,低龄孩子玩的时候建议全屏并有家长陪伴。
+A web page cannot block system shortcuts such as Cmd+Q, Cmd+W and Cmd+Tab. For very young children, play in fullscreen with a parent nearby.
 
-## 技术说明
+## Technical notes
 
-纯 HTML5 Canvas 加原生 JavaScript,零依赖,无构建步骤,`file://` 下可直接运行。
+Plain HTML5 Canvas and vanilla JavaScript, with zero dependencies and no build step required. It runs straight from `file://`.
 
-- 画面全部用代码绘制,没有图片素材。
-- 音效和背景音乐用 Web Audio 实时合成。
-- 朗读优先播放内置的语音片段,缺失时退回浏览器的 `speechSynthesis`。
-- 切分用"字符贴图加凸多边形裁剪区"实现,每一刀把多边形一分为二。
+- Everything on screen is drawn in code; there are no image assets.
+- Sound effects and background music are synthesised live with Web Audio.
+- Speech plays the embedded voice clips first and falls back to the browser's `speechSynthesis` when a clip is missing.
+- Slicing is implemented as a character texture plus a convex clipping polygon; each cut splits the polygon in two.
 
 ```
-index.html          入口
-css/style.css       界面样式
-js/data.js          按键表、键位、配色、联想词、图鉴分组
-js/voice-data.js    语音片段(生成物,不要手改)
-js/audio.js         音效合成、朗读、背景音乐
-js/config.js        全部玩法数值:难度、计分、连击、暴击、碎片等
-js/game.js          引擎:抛出、切分、计分、各模式规则
-js/sprites.js       果冻贴图绘制与缓存
-js/fx.js            粒子、拖尾、连击和暴击文字、气泡
-js/keyboard.js      虚拟键盘
-js/input.js         键盘与鼠标输入
-js/ui.js            菜单、HUD、暂停、结算、图鉴、设置
-js/main.js          缩放、状态机、主循环、调试接口
-js/store.js         本地存档
-js/util.js          数学与几何工具
-tools/build.js      生成单文件版
-tools/gen-voice.py  重新生成语音片段
-docs/               需求、设计和裁决文档
+index.html          Entry point
+css/style.css       Interface styles
+js/data.js          Key table, key positions, palette, word list, Jelly Book groups
+js/voice-data.js    Voice clips (generated; do not edit by hand)
+js/audio.js         Sound synthesis, speech, background music
+js/i18n.js          Interface strings in English and Chinese
+js/config.js        All gameplay numbers: difficulty, scoring, combos, crits, pieces
+js/game.js          Engine: launching, slicing, scoring, rules for each mode
+js/sprites.js       Jelly texture drawing and cache
+js/fx.js            Particles, trail, combo and crit text, bubbles
+js/keyboard.js      On-screen keyboard
+js/input.js         Keyboard and mouse input
+js/ui.js            Menu, HUD, pause, results, Jelly Book, settings
+js/main.js          Scaling, state machine, main loop, debug interface
+js/store.js         Local save data
+js/util.js          Math and geometry helpers
+tools/build.js      Builds the single-file version
+tools/gen-voice.py  Regenerates the voice clips
+docs/               Requirements, design and decision documents
 ```
 
-### 调整数值
+### Tuning
 
-难度、速度、计分、自动抛出频率等都集中在 `js/config.js`,改完刷新页面即可。
+Difficulty, speed, scoring, auto-launch frequency and the like all live in `js/config.js`. Edit and refresh the page.
 
-### 调试
+### Debugging
 
-网址后加 `?debug=1` 显示帧率、物体数和刀速。控制台里可用 `KG.test.start('easy')` 直接开局(可选 `baby`、`easy`、`normal`、`hard`、`find`、`auto`),`KG.test.state()` 查看当前状态。
+Append `?debug=1` to the URL to show frame rate, object count and swipe speed. In the console, `KG.test.start('easy')` starts a round directly (`baby`, `easy`, `normal`, `hard`, `find` or `auto`), and `KG.test.state()` returns the current state.
 
-### 重新生成语音
+### Regenerating the voice clips
 
-语音片段由 `tools/gen-voice.py` 调用 [edge-tts](https://github.com/rany2/edge-tts) 生成(中文 `zh-CN-XiaoyiNeural`,英文 `en-US-AnaNeural`),需要联网以及 python3、node 和带 libmp3lame 的 ffmpeg。新增朗读文本或更换音色后重跑即可,用法见脚本文件头。
+The clips are generated by `tools/gen-voice.py` using [edge-tts](https://github.com/rany2/edge-tts) (Chinese `zh-CN-XiaoyiNeural`, English `en-US-AnaNeural`). It needs a network connection plus python3, node and an ffmpeg built with libmp3lame. Rerun it after adding spoken text or changing the voice; usage is described at the top of the script.
 
-这些片段来自微软 Edge 的朗读服务,用于个人和家庭自用。如果要公开发布或商用,请换成有正式授权的语音服务重新生成。
+The clips come from Microsoft Edge's read-aloud service and are intended for personal and family use. For public distribution or commercial use, regenerate them with a properly licensed speech service.
 
-## 兼容性
+## Compatibility
 
-在 macOS 的 Chrome(Chromium)上开发和测试。Safari 和 Windows 上的浏览器没有实测;触屏设备不在支持范围内。
+Developed and tested on Chrome (Chromium) on macOS. Safari and browsers on Windows have not been tested. Touch devices are not supported.
 
-## 文档
+## Documentation
 
-- [`docs/00-baseline.md`](docs/00-baseline.md):最初确认的方案
-- [`docs/01-requirements.md`](docs/01-requirements.md):规则、按键表、数值、边界情况和验收清单
-- [`docs/02-ui-ux.md`](docs/02-ui-ux.md):主题、配色、布局、动效和音效规格
-- [`docs/03-decisions.md`](docs/03-decisions.md):设计分歧的裁决和模块接口约定
+The design documents are in Chinese only.
 
-## 许可
+- [`docs/00-baseline.md`](docs/00-baseline.md): the originally agreed plan
+- [`docs/01-requirements.md`](docs/01-requirements.md): rules, key table, numbers, edge cases and acceptance checklist
+- [`docs/02-ui-ux.md`](docs/02-ui-ux.md): theme, colours, layout, motion and sound specifications
+- [`docs/03-decisions.md`](docs/03-decisions.md): rulings on design disagreements and module interface contracts
 
-代码和文档以 [MIT 许可](LICENSE) 发布。
+## License
 
-`js/voice-data.js` 里的语音片段由微软 Edge 朗读服务合成,不在 MIT 许可的授权范围内,使用条件见上文"重新生成语音"一节。
+Code and documentation are released under the [MIT License](LICENSE).
+
+The voice clips in `js/voice-data.js` are synthesised by Microsoft Edge's read-aloud service and are not covered by the MIT License; see "Regenerating the voice clips" above for their terms of use.

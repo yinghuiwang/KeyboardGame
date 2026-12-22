@@ -26,6 +26,10 @@
     return F().jellyFallback || '"Segoe UI", "Verdana", "Arial", sans-serif';
   };
   /* kind: 'latin' 果冻字符 | 'sym' 箭头类符号 | 'cjk' 粗中文 | 'ui' 界面中文 | 'num' 界面数字与拉丁 */
+  /* 界面文案用的字体:英文界面一律走圆体拉丁栈;中文界面按 kind('cjk' 粗 | 'ui' 常规) */
+  SP.uiFont = function (size, kind) {
+    return (KG.i18n && KG.i18n.en()) ? SP.font(size, 'num') : SP.font(size, kind || 'cjk');
+  };
   SP.font = function (size, kind) {
     if (rounded === null) rounded = hasFont('Arial Rounded MT Bold');
     if (kind === 'sym') return '800 ' + size + 'px ' + SP.family('sym');
@@ -218,7 +222,7 @@
     tex.mask = null;
   }
   SP.get = function (spec, S) {
-    var key = spec.id + '|' + S + '|' + spec.color.main, now = U.now();
+    var key = spec.id + '|' + S + '|' + spec.color.main + '|' + (spec.sub || ''), now = U.now();
     var tex = cache[key];
     if (!tex) {
       tex = cache[key] = build(spec, S, CFG.TEX_SCALE);

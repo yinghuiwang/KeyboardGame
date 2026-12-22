@@ -7,8 +7,6 @@
   var KG = window.KG = window.KG || {};
 
   KG.CFG = {
-    NAME: '字母果冻星',
-    SUBTITLE: '键盘切切乐',
     SAVE_KEY: 'kbslice.v1',
 
     W: 1280, H: 720,
@@ -28,20 +26,20 @@
 
     DIFF: {
       baby: {
-        label: '宝宝', GRAVITY: 120, APEX_Y: [170, 260], SPREAD_X: 120, CHAR_SIZE: 220, HIT_SCALE: 1.3,
+        GRAVITY: 120, APEX_Y: [170, 260], SPREAD_X: 120, CHAR_SIZE: 220, HIT_SCALE: 1.3,
         SWING: 0, CUT_POP: 120, MAX_CHARS: 4, THROW_GAP: 0.25, HEARTS: 0, MISS: false, MISS_GRACE: 0,
         BOMB_P: 0, MAX_BOMBS: 0, BOMB_SIZE: 110, BOMB_ENDS: false, AUTO: null, ROUND_TIME: 180,
         COMBO_WINDOW: 2.0, CRIT_SPEED: 1500, MIN_PIECE: 20, PIECE_GUARD: 0.10, IDLE_GUIDE: true,
         MIN_AIR: 5.1               // 03 第一节第 4 条:宝宝档总滞空不少于 5 秒(含 F 键、小键盘这类 y=470 的发射点)
       },
       easy: {
-        label: '简单', GRAVITY: 260, APEX_Y: [140, 260], SPREAD_X: 180, CHAR_SIZE: 170, HIT_SCALE: 1.15,
+        GRAVITY: 260, APEX_Y: [140, 260], SPREAD_X: 180, CHAR_SIZE: 170, HIT_SCALE: 1.15,
         SWING: 8, CUT_POP: 80, MAX_CHARS: 3, THROW_GAP: 0.15, HEARTS: 5, MISS: true, MISS_GRACE: 2.0,
         BOMB_P: 0.05, MAX_BOMBS: 1, BOMB_SIZE: 110, BOMB_ENDS: false, BOMB_NO_REPEAT: true, AUTO: null, ROUND_TIME: 180,
         COMBO_WINDOW: 1.5, CRIT_SPEED: 1800, MIN_PIECE: 14, PIECE_GUARD: 0.10, IDLE_GUIDE: true
       },
       normal: {
-        label: '普通', GRAVITY: 480, APEX_Y: [110, 280], SPREAD_X: 260, CHAR_SIZE: 130, HIT_SCALE: 1.0,
+        GRAVITY: 480, APEX_Y: [110, 280], SPREAD_X: 260, CHAR_SIZE: 130, HIT_SCALE: 1.0,
         SWING: 12, CUT_POP: 40, MAX_CHARS: 5, THROW_GAP: 0.12, HEARTS: 3, MISS: true, MISS_GRACE: 1.5,
         BOMB_P: 0.10, MAX_BOMBS: 2, BOMB_SIZE: 100, BOMB_ENDS: false,
         AUTO: { START: 8, KIND: 'range', LO: 6, HI: 10, STEP_EVERY: 60, STEP: 1, MIN_LO: 3, MIN_HI: 5, DOUBLE_P: 0, DOUBLE_AFTER: 0, POOL: 'alnum' },
@@ -49,7 +47,7 @@
         COMBO_WINDOW: 1.2, CRIT_SPEED: 2200, MIN_PIECE: 10, PIECE_GUARD: 0.10, IDLE_GUIDE: false
       },
       hard: {
-        label: '挑战', GRAVITY: 760, APEX_Y: [90, 300], SPREAD_X: 360, CHAR_SIZE: 110, HIT_SCALE: 1.0,
+        GRAVITY: 760, APEX_Y: [90, 300], SPREAD_X: 360, CHAR_SIZE: 110, HIT_SCALE: 1.0,
         SWING: 15, CUT_POP: 0, MAX_CHARS: 7, THROW_GAP: 0.12, HEARTS: 3, MISS: true, MISS_GRACE: 1.0,
         BOMB_P: 0.18, MAX_BOMBS: 3, BOMB_SIZE: 90, BOMB_ENDS: true,
         AUTO: { START: 3, KIND: 'fixed', BASE: 2.2, STEP_EVERY: 10, STEP: 0.1, MIN: 0.9, DOUBLE_P: 0.25, DOUBLE_AFTER: 60, POOL: 'alnumsym', SPEAK_IDLE_ONLY: true },

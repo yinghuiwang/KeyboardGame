@@ -5,10 +5,25 @@
   var KG = window.KG = window.KG || {};
   var KEY = KG.CFG.SAVE_KEY;
 
+  /* 浏览器语言:按 navigator.languages 依次匹配,先遇到 zh* 用中文、先遇到 en* 用英文;都没有用英文 */
+  function browserLang() {
+    var list = [];
+    try {
+      if (navigator.languages && navigator.languages.length) list = Array.prototype.slice.call(navigator.languages);
+      else if (navigator.language) list = [navigator.language];
+    } catch (e) { list = []; }
+    for (var i = 0; i < list.length; i++) {
+      var l = String(list[i] || '').toLowerCase();
+      if (l.indexOf('zh') === 0) return 'zh';
+      if (l.indexOf('en') === 0) return 'en';
+    }
+    return 'en';
+  }
   function defaults() {
     return {
       settings: {
-        volume: 70, muted: false, speech: true, lang: 'zh',
+        volume: 70, muted: false, speech: true,
+        lang: browserLang(), langSet: false,   // 界面和朗读共用;用户没明确选过(langSet 为 false)时跟随浏览器语言
         findPool: 'letters', findHintDelay: 0, restMinutes: 15, kbStyle: 'auto',
         music: true, musicVolume: 30, reduceMotion: 'auto'
       },
@@ -47,6 +62,9 @@
     ds.musicVolume = Math.round(num(s.musicVolume, 30, 0, 100) / 10) * 10;
     ['muted', 'speech', 'music'].forEach(function (k) { if (typeof s[k] === 'boolean') ds[k] = s[k]; });
     Object.keys(ENUMS).forEach(function (k) { if (ENUMS[k].indexOf(s[k]) >= 0) ds[k] = s[k]; });
+    // 语言:只有用户明确切换过(langSet)才沿用存档;旧存档里的 lang 可能只是当时的默认值,按浏览器语言重新判定
+    if (s.langSet === true && (s.lang === 'en' || s.lang === 'zh')) { ds.lang = s.lang; ds.langSet = true; }
+    else { ds.lang = browserLang(); ds.langSet = false; }
     if (MODES.indexOf(raw.lastMode) >= 0) d.lastMode = raw.lastMode;
     if (MODES.indexOf(raw.lastDiff) >= 0 && raw.lastDiff !== 'find' && raw.lastDiff !== 'auto') d.lastDiff = raw.lastDiff;
     d.codex = counts(raw.codex);
@@ -77,6 +95,7 @@
       if (!store.persistent) return;
       try { window.localStorage.setItem(KEY, JSON.stringify(store.data)); } catch (e) { /* 内存存档 */ }
     },
+    browserLang: browserLang,
     clearProgress: function () {
       var d = store.data;
       d.codex = {}; d.findWrong = {};

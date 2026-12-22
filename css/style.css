@@ -300,3 +300,34 @@ canvas.jelly, canvas.dudu { display: block; pointer-events: none; }
 @keyframes cffall { 0% { transform: translateY(0) rotate(0); opacity: 1; } 84% { opacity: 1; } 100% { transform: translateY(var(--dy, 600px)) rotate(var(--rot, 720deg)); opacity: 0; } }
 .reduce .cf { animation: none !important; }
 .reduce .cf i { animation: cffall var(--dur, 2.5s) linear var(--dl, 0s) both !important; }   /* 减弱动效:只下落(--rot 为 0) */
+
+/* ---------- 语言 ---------- */
+.langbtn { position: absolute; left: 924px; top: 28px; width: 92px; height: 40px; line-height: 36px; text-align: center; border-radius: 20px; font-size: 18px;
+  background: rgba(20,23,61,.55); border: 2px solid #6A72C8; color: #fff; cursor: pointer; pointer-events: auto; white-space: nowrap;
+  transition: transform .12s cubic-bezier(.33,1,.68,1); }
+.langbtn:hover { transform: translateY(-2px) scale(1.04); }
+.langbtn:active { transform: translateY(3px); }
+/* 英文界面:圆体拉丁字体;Arial Rounded 只有一个字重,不再叠加粗体 */
+#ui.en { font-family: var(--latin, "Arial Rounded MT Bold", "Segoe UI", sans-serif); font-weight: var(--numw, 400); }
+#ui.en h2, #ui.en #result .big small, #ui.en #result .stat .v small { font-family: inherit; font-weight: var(--numw, 400); }
+#ui.en .langbtn, #ui.en #settings .lb.keep, #ui.en .seg span[data-i18n="set.lang.zh"] { font-family: var(--cjk); font-weight: 700; }
+#ui.zh .langbtn { font-family: var(--latin); font-weight: var(--numw, 400); }
+#ui.en #boot .sub { letter-spacing: 3px; }
+#ui.en #boot .hint { font-size: 30px; }
+#ui.en .card .name { font-size: 34px; }
+#ui.en .card .age { font-size: 18px; }
+#ui.en .card .i1, #ui.en .card .i2 { font-size: 19px; }
+#ui.en #btnCodex { font-size: 23px; }
+#ui.en .btn.primary { font-size: 36px; }
+#ui.en #pause.small h2 { font-size: 28px; }
+#ui.en #codex .ttl { font-size: 32px; }
+#ui.en #codex .tab { font-size: 22px; }
+#ui.en #settings .row .lb { font-size: 21px; }
+#ui.en #cdxDetail .cnt { font-size: 19px; }
+#ui.en #restSkip { width: 130px; left: 446px; }
+/* 没点亮时底部说明占两行:上面的文字行往上让一点 */
+#cdxDetail.unlit .dtxt { top: 236px; }
+#cdxDetail.unlit .en { top: 220px; }
+#cdxDetail.unlit .sh { top: 246px; }
+#ui.en #cdxDetail .sh, #ui.en #cdxDetail.unlit .sh { top: 230px; }
+#ui.en .btn .em { margin-right: 6px; }

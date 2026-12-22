@@ -205,7 +205,9 @@
       mctx.font = SP.font(44, 'num'); var w1 = mctx.measureText(spec.char).width;
       mctx.font = SP.font(36, 'num'); var w2 = mctx.measureText(spec.char.toLowerCase()).width;
       mctx.font = SP.font(28, 'num'); var w3 = mctx.measureText(W.en).width;
-      mctx.font = SP.font(20, 'ui'); var w4 = mctx.measureText(W.zh).width;
+      b.zh = !KG.i18n.en();                                  // 英文界面只显示 emoji 和英文单词
+      var w4 = 0;
+      if (b.zh) { mctx.font = SP.font(20, 'ui'); w4 = mctx.measureText(W.zh).width; }
       b.cols = [w1, w2, Math.max(w3, w4)];
       b.w = Math.max(220, w1 + 6 + w2 + 14 + 52 + 12 + Math.max(w3, w4) + 48);
       b.h = 84;
@@ -214,9 +216,10 @@
       var row1 = cnt === 0 ? 1 : Math.min(cnt, 5), rows = cnt > 5 ? 2 : 1;
       b.cnt = cnt;
       b.gridW = cnt === 0 ? 44 : row1 * 36 - 6; b.gridH = cnt === 0 ? 44 : rows * 34 + (rows - 1) * 8;
-      b.label = spec.char + ' ' + W.zh + ' ' + W.en;
+      b.label = KG.i18n.en() ? spec.char + ' ' + W.en : spec.char + ' ' + W.zh + ' ' + W.en;
+      b.labelFont = SP.uiFont(20, 'ui');
       mctx.font = SP.font(56, 'num'); b.dw = mctx.measureText(spec.char).width;
-      mctx.font = SP.font(20, 'ui'); var lw = mctx.measureText(b.label).width;
+      mctx.font = b.labelFont; var lw = mctx.measureText(b.label).width;
       b.rw = Math.max(b.gridW, lw);
       b.w = b.dw + 16 + b.rw + 48; b.h = Math.max(56, b.gridH + 6 + 24) + 28;
     }
@@ -345,9 +348,9 @@
         var word = b.W.en, mark = b.W.mark === undefined ? 0 : b.W.mark, wx = cx;
         for (var k = 0; k < word.length; k++) {
           ctx.fillStyle = k === mark ? b.deep : C.text;
-          ctx.fillText(word[k], wx, -13); wx += ctx.measureText(word[k]).width;
+          ctx.fillText(word[k], wx, b.zh ? -13 : 3); wx += ctx.measureText(word[k]).width;
         }
-        ctx.font = SP.font(20, 'ui'); ctx.fillStyle = C.text2; ctx.fillText(b.W.zh, cx, 20);
+        if (b.zh) { ctx.font = SP.font(20, 'ui'); ctx.fillStyle = C.text2; ctx.fillText(b.W.zh, cx, 20); }
       } else {
         ctx.fillStyle = b.deep; ctx.font = SP.font(56, 'num'); ctx.fillText(b.spec.char, cx, 3); cx += b.dw + 16;
         var top = -b.h / 2 + 14;
@@ -360,7 +363,7 @@
             ctx.fillText(b.W.emoji, cx + colI * 36, top + 17 + row * 42);
           }
         }
-        ctx.font = SP.font(20, 'ui'); ctx.fillStyle = C.text2; ctx.fillText(b.label, cx, b.h / 2 - 14 - 10);
+        ctx.font = b.labelFont; ctx.fillStyle = C.text2; ctx.fillText(b.label, cx, b.h / 2 - 14 - 10);
       }
       ctx.restore();
     }
@@ -382,8 +385,8 @@
         var sc = f.age < 0.13 ? 0.4 + 0.7 * (f.age / 0.13) : (f.age < 0.22 ? 1.1 - 0.1 * (f.age - 0.13) / 0.09 : 1);
         ctx.globalAlpha = f.age > 0.52 ? Math.max(0, 1 - (f.age - 0.52) / 0.2) : 1;
         ctx.translate(f.x, f.y); ctx.rotate(-8 * DEG); ctx.scale(sc, sc);
-        ctx.font = SP.font(72, 'cjk');
-        strokeFill(ctx, '噗！', 0, 0, C.cream, '#6B5B95', 12);
+        ctx.font = SP.uiFont(72);
+        strokeFill(ctx, KG.t('fx.puff'), 0, 0, C.cream, '#6B5B95', 12);
       }
       ctx.restore();
     }
@@ -403,11 +406,12 @@
       }
       ctx.save();
       ctx.globalAlpha = Math.max(0, a); ctx.translate(640, cy + dy); ctx.scale(sc2, sc2);
-      ctx.font = SP.font(40, 'cjk'); var w1 = ctx.measureText('连击 ').width;
+      var comboTxt = KG.t('fx.combo') + ' ';
+      ctx.font = SP.uiFont(40); var w1 = ctx.measureText(comboTxt).width;
       ctx.font = SP.font(56, 'num'); var w2 = ctx.measureText('×' + n).width;
       var x0 = -(w1 + w2) / 2;
       ctx.textAlign = 'left';
-      ctx.font = SP.font(40, 'cjk'); strokeFill(ctx, '连击 ', x0, 2, col, C.ink, 10);
+      ctx.font = SP.uiFont(40); strokeFill(ctx, comboTxt, x0, 2, col, C.ink, 10);
       ctx.font = SP.font(56, 'num'); strokeFill(ctx, '×' + n, x0 + w1, 0, col, C.ink, 10);
       if (combo.visible && opts.comboFrac !== undefined) {
         U.rr(ctx, -60, 38, 120, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fill();
@@ -431,12 +435,13 @@
       ctx.save();
       ctx.globalAlpha = Math.max(0, a3); ctx.translate(crit.x, crit.y + oy); ctx.rotate(-6 * DEG); ctx.scale(s3, s3);
       ctx.textAlign = 'center';
-      ctx.font = SP.font(120, 'cjk'); ctx.lineJoin = 'round';
-      ctx.lineWidth = 22; ctx.strokeStyle = C.ink; ctx.strokeText('暴击！', 0, 0);
-      ctx.lineWidth = 10; ctx.strokeStyle = C.cream; ctx.strokeText('暴击！', 0, 0);
+      var critTxt = KG.t('fx.crit');
+      ctx.font = SP.uiFont(KG.i18n.en() ? 108 : 120); ctx.lineJoin = 'round';
+      ctx.lineWidth = 22; ctx.strokeStyle = C.ink; ctx.strokeText(critTxt, 0, 0);
+      ctx.lineWidth = 10; ctx.strokeStyle = C.cream; ctx.strokeText(critTxt, 0, 0);
       var g = ctx.createLinearGradient(0, -60, 0, 60); g.addColorStop(0, '#FFF3B0'); g.addColorStop(1, '#FF9F45');
-      ctx.fillStyle = g; ctx.fillText('暴击！', 0, 0);
-      if (!opts.hideScore) { ctx.font = SP.font(36, 'cjk'); strokeFill(ctx, '得分 ×2', 0, 88, '#FFF3B0', C.ink, 8); }
+      ctx.fillStyle = g; ctx.fillText(critTxt, 0, 0);
+      if (!opts.hideScore) { ctx.font = SP.uiFont(36); strokeFill(ctx, KG.t('fx.critScore'), 0, 88, '#FFF3B0', C.ink, 8); }
       ctx.restore();
     }
   };

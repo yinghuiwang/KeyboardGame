@@ -19,10 +19,6 @@
     ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
     ShiftLeft: 'Shift', ShiftRight: 'Shift'
   };
-  var SUB = {
-    Space: '空格', Enter: '回车', Backspace: '退格', Tab: 'Tab',
-    ArrowUp: '上', ArrowDown: '下', ArrowLeft: '左', ArrowRight: '右', Shift: 'Shift'
-  };
   var FN_CHAR = { Space: '␣', Enter: '↵', Backspace: '⌫', Tab: '⇥', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Shift: '⇧' };
   I.FN_IDS = ['Space', 'Enter', 'Backspace', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Shift'];
   I.LOWER_SYMBOLS = ['`', '-', '=', '[', ']', '\\', ';', '\'', ',', '.', '/'];
@@ -66,7 +62,7 @@
       letter: key.kind === 'letter',
       zh: val(useShift ? key.shiftZh : key.zh) || ch,
       en: val(useShift ? key.shiftEn : key.en) || ch,
-      sub: fnId ? SUB[fnId] : null,
+      sub: fnId ? KG.t('sub.' + fnId) : null,          // 果冻下方的小字,随界面语言
       color: I.colorOf(key),
       launch: key.launch, rect: key.rect
     };
@@ -119,8 +115,10 @@
     var lang = KG.store.data.settings.lang === 'en' ? 'en' : 'zh';
     return { text: lang === 'en' ? spec.en : spec.zh, lang: lang };
   };
+  /* 英文名首字母大写(数据里的 en 是朗读用的小写,如 "left brace") */
+  I.enName = function (spec) { var e = String(spec.en || ''); return e.charAt(0).toUpperCase() + e.slice(1); };
   I.caption = function (spec) {
-    return KG.store.data.settings.lang === 'en' ? spec.en : spec.zh;
+    return KG.store.data.settings.lang === 'en' ? I.enName(spec) : spec.zh;
   };
 
   function letters() { var a = []; for (var i = 0; i < 26; i++) a.push(String.fromCharCode(65 + i)); return a; }
@@ -138,12 +136,12 @@
   /* 图鉴分组:优先用 KG.COLLECTION,缺失时自建 */
   I.groups = function () {
     var C = KG.COLLECTION;
-    if (C && C.length) return C;
+    if (C && C.length) return C.map(function (g) { return { id: g.id, title: KG.t('group.' + g.id), items: g.items }; });
     return [
-      { id: 'letters', title: '字母', items: letters() },
-      { id: 'digits', title: '数字', items: digits() },
-      { id: 'symbols', title: '符号', items: ['`', '~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '-', '_', '=', '+', '[', ']', '{', '}', '\\', '|', ';', ':', '\'', '"', ',', '<', '.', '>', '/', '?'] },
-      { id: 'functions', title: '功能键', items: I.FN_IDS.slice() }
+      { id: 'letters', title: KG.t('group.letters'), items: letters() },
+      { id: 'digits', title: KG.t('group.digits'), items: digits() },
+      { id: 'symbols', title: KG.t('group.symbols'), items: ['`', '~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '-', '_', '=', '+', '[', ']', '{', '}', '\\', '|', ';', ':', '\'', '"', ',', '<', '.', '>', '/', '?'] },
+      { id: 'functions', title: KG.t('group.functions'), items: I.FN_IDS.slice() }
     ];
   };
   I.totalItems = function () {
