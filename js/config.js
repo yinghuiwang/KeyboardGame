@@ -55,15 +55,52 @@
         COMBO_WINDOW: 1.0, CRIT_SPEED: 2600, MIN_PIECE: 8, PIECE_GUARD: 0.10, IDLE_GUIDE: false
       }
     },
-    /* "自动抛"模式(mode id: auto):物理取 lastDiff(宝宝 → 宝宝档,否则简单档),其余规则如下 */
+    /* "自动抛"模式(mode id: auto):有得分、有 8 个速度等级,得分越高越快;跟不上会自动放缓。永远不会输。01 第 4.3.1 节 */
     AUTO_MODE: {
       ROUND_TIME: 180,          // 一局时长(秒)
-      MAX_CHARS: 3,             // 同屏整字符上限,达到时顺延
       FIRST: 1.0,               // 开局后多久抛第一个(秒)
-      INTERVAL: { baby: 2.6, easy: 2.0 },   // 抛出间隔(秒),按所用物理档
-      JITTER: 0.2,              // 间隔随机 ±20%
+      JITTER: 0.15,             // 抛出间隔随机 ±15%
       RETRY: 0.4,               // 同屏已满时多久后再试
-      FLASH: 0.8                // 键位高亮时长(秒),比普通档的 0.3 长,让孩子看得到键位
+      FLASH: 0.8,               // 键位高亮时长(秒),比普通档的 0.3 长,让孩子看得到键位
+      /* 速度等级:score 达到分数;gap 抛出间隔(秒);max 同屏整字符上限;air 总滞空(秒,每次抛出按发射点和最高点反算重力,各行键一致);size 字符尺寸(lu) */
+      LEVELS: [
+        { score: 0,    gap: 2.8,  max: 2, air: 5.2, size: 200 },
+        { score: 150,  gap: 2.4,  max: 2, air: 4.6, size: 190 },
+        { score: 400,  gap: 2.0,  max: 3, air: 4.1, size: 180 },
+        { score: 800,  gap: 1.7,  max: 3, air: 3.7, size: 170 },
+        { score: 1400, gap: 1.4,  max: 4, air: 3.3, size: 162 },
+        { score: 2300, gap: 1.2,  max: 4, air: 3.0, size: 156 },
+        { score: 3800, gap: 1.0,  max: 5, air: 2.7, size: 150 },
+        { score: 6000, gap: 0.85, max: 5, air: 2.5, size: 146 }
+      ],
+      /* 各级共用的物理与规则;写成 [a, b] 的项从 1 级的 a 线性过渡到最高级的 b */
+      BASE: {
+        APEX_Y: [160, 260],     // 最高点范围(各级相同);APEX_FIT:再按贴图实际高度下压,保证不出上沿(变大大时也是)
+        APEX_FIT: 10,
+        SPREAD_X: [120, 240], HIT_SCALE: [1.3, 1.1], SWING: [0, 10], CUT_POP: [120, 60],
+        THROW_GAP: 0.15, HEARTS: 0, MISS: false, MISS_GRACE: 0,
+        BOMB_P: 0, MAX_BOMBS: 0, BOMB_SIZE: 110, BOMB_ENDS: false, AUTO: null, IDLE_GUIDE: false,
+        COMBO_WINDOW: 2.0, CRIT_SPEED: 1800, MIN_PIECE: 14, PIECE_GUARD: 0.10
+      },
+      BREATH: 1.5,              // 升级后的喘息:这么久不抛新字符
+      /* 自动放缓:连续 MISS_N 个整字符一刀没切就落出 → 生效等级降 1(最多降 MAX 级,最低 1 级);之后连续切中 HIT_N 个整字符 → 恢复 1 级 */
+      EASE: { MISS_N: 3, MAX: 2, HIT_N: 5 },
+      /* 波次:若干"单发" → 一组"连发" → 一小段"休息" */
+      WAVE: {
+        WARMUP: 20,             // 开局这么久只有单发
+        SINGLES: [3, 5],        // 每轮单发个数
+        SINGLES_SPRINT: [2, 3], // 冲刺阶段的单发个数
+        BURST: [                // 连发:生效等级 ≤ upTo 时取这一行;n 个数范围,minGap 连发内最短间隔
+          { upTo: 2, n: [2, 2], minGap: 0.9 },
+          { upTo: 5, n: [2, 3], minGap: 0.4 },
+          { upTo: 8, n: [3, 3], minGap: 0.4 }
+        ],
+        BURST_K: 0.45,          // 连发内间隔 = 当前间隔 × 0.45(不低于 minGap)
+        REST_K: 1.6             // 连发后休息 = 当前间隔 × 1.6
+      },
+      SPRINT: 15,               // 最后 15 秒:冲刺
+      BANNER: { TIME: 1.8, Y: 150 },   // "加速啦!"提示:显示时长、位置(画在果冻后面,不遮挡)
+      COMBO_Y: 215              // 连击数字的位置(给提示让出顶部)
     },
     /* 自动选字(自动抛模式、宝宝档空闲自动抛共用) */
     AUTO_PICK: {
@@ -103,7 +140,7 @@
       COMBO_P: [0.5, 0.7, 0.9, 1.0],   // 第 1、2、3 档的概率,第 4 档(连击 20)起 100%
       STREAK_N: 6,              // 连续切中 6 个整字符(第一刀,期间没遗漏、没碰嘭嘭球)判定一次
       STREAK_P: 0.4,
-      DIFF_K: { baby: 1.0, easy: 1.2, normal: 1.0, hard: 0.8 },   // 各档概率系数(乘完封顶 1)
+      DIFF_K: { baby: 1.0, easy: 1.2, normal: 1.0, hard: 0.8, auto: 1.0 },   // 各档概率系数(乘完封顶 1)
       BUBBLE: {
         R: 52,                  // 泡泡半径(lu)
         HIT_K: 1.3,             // 判定圈 = 半径 × 1.3
@@ -116,7 +153,8 @@
         SWAY: 22, SWAY_PERIOD: 3.2, BOB: 8, BOB_PERIOD: 2.4,     // 左右摆动、上下轻浮
         DOTS: 8, DOT_R: 5, DOT_SPIN: 40                          // 外圈彩色光点:个数、半径、转速(度/秒)
       },
-      PLAIN: ['slow', 'big', 'rain', 'fireworks'],               // 宝宝、自动抛(无心无分)只出这四种
+      PLAIN: ['slow', 'big', 'rain', 'fireworks'],               // 宝宝(无心无分)只出这四种
+      AUTO: ['slow', 'big', 'double', 'rain', 'fireworks'],      // 自动抛(有分数、无心):多一个双倍星
       ORDER: ['slow', 'big', 'double', 'shield', 'heart', 'rain', 'fireworks'],
       ITEMS: {
         slow:      { icon: '⏳', color: '#A9E4FA', w: 3, dur: 6, k: 0.5 },     // 物理时间步长 ×0.5

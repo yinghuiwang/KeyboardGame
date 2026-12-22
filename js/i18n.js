@@ -40,7 +40,8 @@
     'age.baby': 'Ages 2–3', 'age.easy': 'Ages 4–5', 'age.normal': 'Ages 5–6', 'age.hard': 'Ages 6–7', 'age.find': 'Ages 3–7', 'age.auto': 'Ages 2–7',
     'card.baby.1': 'No hearts', 'card.baby.2': 'No Boomballs',
     'card.find.2': 'Listen and find',
-    'card.auto.1': 'No keys needed', 'card.auto.2': 'Just slice!',
+    'card.auto.1': 'Just slice!', 'card.auto.2': 'Faster and faster',
+    'auto.speedup': 'Speed up!', 'auto.lv': 'Lv.{n}', 'auto.sprint': 'Final sprint!',
 
     // 准备页
     'ready.keys': 'Press any key on the keyboard',
@@ -64,6 +65,7 @@
     'say.thisIs': 'This is {x}',
     'say.again': 'Press it again',
     'say.try': 'Try pressing a key',
+    'say.speedup': 'Speed up', 'say.sprint': 'Final sprint',
     'say.rest': 'Rest your eyes. Look far away.',
 
     // 暂停
@@ -83,6 +85,7 @@
     'result.slicedPre': 'Sliced ', 'result.slicedPost': ' jellies', 'result.slicedPost.one': ' jelly',
     'result.seen': 'You met these',
     'result.maxCombo': 'Best combo',
+    'result.topLevel': 'Top speed',
     'result.sliced': 'Sliced',
     'result.missed': 'Got away',
     'result.unit': '',
@@ -159,7 +162,8 @@
     'age.baby': '2–3 岁', 'age.easy': '4–5 岁', 'age.normal': '5–6 岁', 'age.hard': '6–7 岁', 'age.find': '3–7 岁', 'age.auto': '2–7 岁',
     'card.baby.1': '没有爱心', 'card.baby.2': '没有刺球',
     'card.find.2': '听到就去找',
-    'card.auto.1': '不用按键', 'card.auto.2': '只管切',
+    'card.auto.1': '只管切', 'card.auto.2': '越切越快',
+    'auto.speedup': '加速啦！', 'auto.lv': 'Lv.{n}', 'auto.sprint': '最后冲刺！',
 
     'ready.keys': '按键盘上任意一个键',
     'ready.find': '听一听，找到它',
@@ -181,6 +185,7 @@
     'say.thisIs': '这是',
     'say.again': '再按一次',
     'say.try': '按一个键试试',
+    'say.speedup': '加速啦', 'say.sprint': '最后冲刺',
     'say.rest': '眼睛休息一下，看看远处',
 
     'pause.title': '休息一下',
@@ -198,6 +203,7 @@
     'result.slicedPre': '切开了 ', 'result.slicedPost': ' 个', 'result.slicedPost.one': ' 个',
     'result.seen': '认识了这些',
     'result.maxCombo': '最大连击',
+    'result.topLevel': '最高速度',
     'result.sliced': '切开了',
     'result.missed': '溜走了',
     'result.unit': ' 个',

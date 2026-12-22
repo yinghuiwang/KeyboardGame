@@ -31,7 +31,7 @@
       lastMode: 'baby',
       lastDiff: 'baby',          // 上次玩的四档难度(找一找据此选物理档)
       codex: {},
-      best: { easy: 0, normal: 0, hard: 0, findStars: 0 },
+      best: { easy: 0, normal: 0, hard: 0, findStars: 0, auto: 0 },
       findWrong: {},
       first: true                // 是否首次打开(全屏气泡只出一次)
     };
@@ -71,7 +71,7 @@
     d.codex = counts(raw.codex);
     d.findWrong = counts(raw.findWrong);
     var b = (raw.best && typeof raw.best === 'object') ? raw.best : {};
-    ['easy', 'normal', 'hard', 'findStars'].forEach(function (k) { d.best[k] = Math.floor(num(b[k], 0, 0, 1e9)); });
+    ['easy', 'normal', 'hard', 'findStars', 'auto'].forEach(function (k) { d.best[k] = Math.floor(num(b[k], 0, 0, 1e9)); });   // 旧存档没有 auto:按 0
     d.first = raw.first === true;
     if (raw.first === undefined) d.first = false;
     return d;
@@ -100,7 +100,7 @@
     clearProgress: function () {
       var d = store.data;
       d.codex = {}; d.findWrong = {};
-      d.best = { easy: 0, normal: 0, hard: 0, findStars: 0 };
+      d.best = { easy: 0, normal: 0, hard: 0, findStars: 0, auto: 0 };
       store.save();
     }
   };

@@ -31,13 +31,9 @@
       D.MAX_CHARS = CFG.FIND.MAX_CHARS; D.COMBO_WINDOW = CFG.FIND.COMBO_WINDOW;
       D.HEARTS = 0; D.MISS = false; D.BOMB_P = 0; D.MAX_BOMBS = 0; D.AUTO = null; D.ROUND_TIME = 0; D.IDLE_GUIDE = true;
       G.D = D;
-    } else if (mode === 'auto') {            // 自动抛:物理同找一找的取法;无心、无球、不计遗漏、180 秒
-      G.diff = d.lastDiff === 'baby' ? 'baby' : 'easy';
-      var baseA = CFG.DIFF[G.diff], DA = {};
-      Object.keys(baseA).forEach(function (k) { DA[k] = baseA[k]; });
-      DA.MAX_CHARS = CFG.AUTO_MODE.MAX_CHARS; DA.HEARTS = 0; DA.MISS = false; DA.MISS_GRACE = 0;
-      DA.BOMB_P = 0; DA.MAX_BOMBS = 0; DA.AUTO = null; DA.ROUND_TIME = CFG.AUTO_MODE.ROUND_TIME; DA.IDLE_GUIDE = false;
-      G.D = DA;
+    } else if (mode === 'auto') {            // 自动抛:所有人从 1 级开始,物理由速度等级决定;无心、无球、不计遗漏、180 秒
+      G.diff = 'auto';
+      G.D = autoD(1);
     } else {
       G.diff = mode; G.D = CFG.DIFF[mode];
       d.lastDiff = mode;
@@ -50,7 +46,8 @@
     G.seen = {}; G.seenList = []; G.newItems = [];
     G.cutLog = []; G.lastCrit = -9; G.multiUntil = -9;
     G.autoT = G.D.AUTO ? G.D.AUTO.START : 0;
-    G.autoM = mode === 'auto' ? { t: CFG.AUTO_MODE.FIRST } : null;         // 自动抛模式的计时
+    G.autoM = mode === 'auto' ? { t: CFG.AUTO_MODE.FIRST, phase: 'single', left: autoSingles(false), n: 0, i: 0, prev: null, dir: 0, log: [] } : null;   // 自动抛模式:波次计时
+    G.lv = mode === 'auto' ? { score: 1, ease: 0, eff: 1, top: 1, missRun: 0, hitRun: 0, sprint: false, log: [] } : null;                     // 自动抛模式:速度等级
     G.babyAuto = mode === 'baby' ? { idle: 0, next: 0, on: false } : null;  // 宝宝档空闲自动抛
     G.autoRecent = []; G.autoCount = 0; G.autoLog = [];
     G.idle = { t: 0, n: 0, until: -1, code: null };
@@ -58,12 +55,12 @@
     pwReset();
     G.running = true;
     fx.reset(); kb.clear();
-    fx.comboY = mode === 'find' ? 215 : 150;
+    fx.comboY = mode === 'find' ? 215 : (mode === 'auto' ? CFG.AUTO_MODE.COMBO_Y : 150);
     G.find = null;
     if (mode === 'find') initFind();
   };
 
-  G.hideScore = function () { return G.mode === 'baby' || G.mode === 'auto'; };
+  G.hideScore = function () { return G.mode === 'baby'; };
   G.counts = function () {
     var c = { chars: 0, frags: 0, bombs: 0, free: 0 };      // free:果冻雨的安全字符,不占同屏名额
     for (var i = 0; i < G.objs.length; i++) {
@@ -75,11 +72,16 @@
   };
 
   /* ================= 抛出 ================= */
-  function flight(x0, y0, D, S, xEndFn) {
+  function flight(x0, y0, D, S, xEndFn, fitMin) {
     var g = D.GRAVITY;
     var yApex = U.rand(D.APEX_Y[0], D.APEX_Y[1]);
+    if (fitMin !== undefined && yApex < fitMin) yApex = fitMin;               // 自动抛:按贴图实际高度下压最高点,不出上沿
     if (yApex > y0 - 60) yApex = y0 - 60;
     var yExit = CFG.H + S / 2;
+    if (D.AIR) {                             // 自动抛:总滞空固定,按这次的发射点和最高点反算重力(各行键一致)
+      var q = Math.sqrt(2 * (y0 - yApex)) + Math.sqrt(2 * (yExit - yApex));
+      g = q * q / (D.AIR * D.AIR);
+    }
     if (D.MIN_AIR) {                         // 发射点偏高时把最高点抬高,保证总滞空
       while (yApex > D.APEX_Y[0] && Math.sqrt(2 * (y0 - yApex) / g) + Math.sqrt(2 * (yExit - yApex) / g) < D.MIN_AIR) yApex -= 4;
       if (yApex < D.APEX_Y[0]) yApex = D.APEX_Y[0];
@@ -101,7 +103,8 @@
     var x0 = place.launch.x, y0 = place.launch.y;
     var M = Math.max(S / 2 + 40, Math.max(-tex.ox, tex.ox + tex.w) + 6);      // 宽字形按贴图实际半宽留边
     var xs = U.clamp(x0, M, CFG.W - M);                                        // 贴边的键:起飞后很快滑回舞台内
-    var f = flight(xs, y0, D, S, function () { return U.clamp(xs + U.rand(-D.SPREAD_X, D.SPREAD_X), M, CFG.W - M); });
+    var f = flight(xs, y0, D, S, function () { return U.clamp(xs + U.rand(-D.SPREAD_X, D.SPREAD_X), M, CFG.W - M); },
+      D.APEX_FIT ? Math.max(-tex.oy, tex.oy + tex.h) * 1.06 + D.APEX_FIT : undefined);
     var poly = SP.rectPoly(tex), id = ++uid;
     var o = {
       id: id, type: 'char', spec: spec, tex: tex, S: S, x: x0, y: y0, vx: f.vx, vy: f.vy, g: f.g, yExit: f.yExit,
@@ -325,6 +328,7 @@
     var extra = bonus;
     if (whole) {
       G.sliced++;
+      autoHit();
       var id = spec.id;
       if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += S.NEW_CHAR * dbl; }
       if (I.byId(id) && !/^F\d+$/.test(id)) {
@@ -389,6 +393,7 @@
   function onCharExit(o) {
     fx.missDust(U.clamp(o.x, 10, CFG.W - 10));
     if (o.findTarget && G.find) { if (o.findIdx === G.find.idx) findDrop(); return; }
+    if (G.lv && !o.safe && !o.free && !G.ending) autoMiss();    // 自动抛:只用来判断要不要放缓,没有任何惩罚和提示
     if (o.safe || o.free || !G.D.MISS || G.ending) return;      // 果冻雨的字符落出不算遗漏
     G.misses++;
     G.pw.streak = 0;
@@ -443,15 +448,22 @@
     I.FN_IDS.forEach(function (id) { add(ot, id); });
     autoPools = { alnum: al, other: ot }; autoPoolsFor = I.byId('A');
   }
-  function pickAuto() {
-    if (!autoPools || autoPoolsFor !== I.byId('A')) buildAutoPools();          // 键盘样式切换后索引会重建
-    var P = CFG.AUTO_PICK, codex = KG.store.data.codex, block = {}, i;
+  function autoBlock() {                      // 场上已有的、最近抛过的:不重复
+    var block = {}, i;
     for (i = 0; i < G.objs.length; i++) if (!G.objs[i].dead && G.objs[i].type === 'char') block[G.objs[i].spec.id] = 1;
     for (i = 0; i < G.autoRecent.length; i++) block[G.autoRecent[i]] = 1;
+    return block;
+  }
+  function pickAuto(stay) {                   // stay:紧凑键盘下只取当前页(连发用,避免中途翻页)
+    if (!autoPools || autoPoolsFor !== I.byId('A')) buildAutoPools();          // 键盘样式切换后索引会重建
+    var P = CFG.AUTO_PICK, codex = KG.store.data.codex, block = autoBlock();
     function from(list) {
       var ok = list.filter(function (id) { return !block[id]; });
       if (!ok.length) return null;
-      ok = nearPage(ok);
+      if (stay && kb.compact) {
+        var here = ok.filter(function (id) { var sp = I.byId(id); return kb.onPage(sp.code, sp.shift); });
+        if (here.length) ok = here;
+      } else ok = nearPage(ok);
       var unlit = ok.filter(function (id) { return !(codex[id] > 0); });
       return U.pick(unlit.length && Math.random() < P.UNLIT_P ? unlit : ok);
     }
@@ -459,25 +471,156 @@
     var id = from(autoPools[first]) || from(autoPools[first === 'alnum' ? 'other' : 'alnum']);
     return id ? I.byId(id) : null;
   }
-  function autoThrow() {
-    var spec = pickAuto();
-    if (!spec) return false;
-    launch(spec, G.D, { auto: true, flash: CFG.AUTO_MODE.FLASH });           // 朗读走正常优先级(不带 onlyIfIdle)
+  function autoThrow(spec, quiet) {
+    spec = spec || pickAuto();
+    if (!spec) return null;
+    launch(spec, G.D, { auto: true, flash: CFG.AUTO_MODE.FLASH, quiet: !!quiet });   // 朗读走正常优先级(不带 onlyIfIdle)
     G.autoRecent.push(spec.id);
     if (G.autoRecent.length > CFG.AUTO_PICK.NO_REPEAT) G.autoRecent.shift();
     G.autoCount++; G.autoLog.push({ t: G.t, id: spec.id, shift: !!spec.shift });
     if (G.autoLog.length > 200) G.autoLog.shift();
-    return true;
+    return spec;
+  }
+
+  /* ---------- 自动抛模式:速度等级、自动放缓、波次 ----------
+   * 等级由本局得分决定(CFG.AUTO_MODE.LEVELS);生效等级 = 分数等级 − 放缓档数。
+   * 新参数只作用于之后抛出的字符(每个物体自带重力和尺寸),场上已有的不变。 */
+  var AM = CFG.AUTO_MODE;
+  function randInt(r) { return r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)); }
+  function autoSingles(sprint) { return randInt(sprint ? AM.WAVE.SINGLES_SPRINT : AM.WAVE.SINGLES); }
+  function autoLevelOf(score) {
+    var L = AM.LEVELS, n = 1;
+    for (var i = 1; i < L.length; i++) if (score >= L[i].score) n = i + 1;
+    return n;
+  }
+  function autoD(lv) {
+    var L = AM.LEVELS[lv - 1], B = AM.BASE, D = {}, k = AM.LEVELS.length > 1 ? (lv - 1) / (AM.LEVELS.length - 1) : 0;
+    Object.keys(B).forEach(function (key) { D[key] = B[key]; });
+    ['SPREAD_X', 'HIT_SCALE', 'SWING', 'CUT_POP'].forEach(function (key) { D[key] = U.lerp(B[key][0], B[key][1], k); });
+    D.CHAR_SIZE = L.size; D.MAX_CHARS = L.max; D.AIR = L.air; D.ROUND_TIME = AM.ROUND_TIME;
+    var y0 = CFG.KB_TOP + 100, yA = (B.APEX_Y[0] + B.APEX_Y[1]) / 2, q = Math.sqrt(2 * (y0 - yA)) + Math.sqrt(2 * (CFG.H + L.size / 2 - yA));
+    D.GRAVITY = q * q / (L.air * L.air);     // 名义重力(粒子、道具用);字符自身的重力在抛出时按实际发射点反算
+    return D;
+  }
+  function autoNote(list, e) { list.push(e); if (list.length > 400) list.shift(); }
+  /* 只用预先生成的朗读片段;没有片段就不读 */
+  function sayClip(text) {
+    var lang = KG.i18n.lang(), V = KG.VOICE, key = String(text).toLowerCase().replace(/[!！。.]+$/, '');
+    if (!V || !V[lang] || !Object.prototype.hasOwnProperty.call(V[lang], key)) return;
+    snd.say(text, { lang: lang, priority: 'task' });
+  }
+  function autoMiss() {                       // 一个整字符一刀没切就落出
+    var V = G.lv, E = AM.EASE;
+    V.hitRun = 0; V.missRun++;
+    if (V.missRun >= E.MISS_N) {
+      V.missRun = 0;
+      if (V.ease < E.MAX && V.score - V.ease > 1) { V.ease++; autoNote(V.log, { t: G.t, ev: 'ease', ease: V.ease }); }
+    }
+  }
+  function autoHit() {                        // 切中一个整字符(第一刀)
+    var V = G.lv, E = AM.EASE;
+    if (!V) return;
+    V.missRun = 0; V.hitRun++;
+    if (V.hitRun >= E.HIT_N) {
+      V.hitRun = 0;
+      if (V.ease > 0) { V.ease--; autoNote(V.log, { t: G.t, ev: 'recover', ease: V.ease }); }
+    }
+  }
+  function autoLevelCheck() {
+    var V = G.lv, M = G.autoM, sl = autoLevelOf(G.score);
+    if (sl > V.score) {                                       // 分数等级上升:喘息一下
+      V.score = sl;
+      M.t = Math.max(M.t, AM.BREATH);
+      autoNote(V.log, { t: G.t, ev: 'score-level', lv: sl, score: G.score });
+    }
+    if (V.ease > V.score - 1) V.ease = V.score - 1;
+    var eff = Math.max(1, V.score - V.ease);
+    if (eff === V.eff) return;
+    V.eff = eff;
+    G.D = autoD(eff);
+    autoNote(V.log, { t: G.t, ev: 'level', lv: eff });
+    if (eff > V.top) {                                        // 本局新到达的等级才提示;放缓后的恢复只改 HUD
+      V.top = eff;
+      fx.banner(KG.t('auto.speedup'), KG.t('auto.lv', { n: eff }), '#FFD166');
+      snd.sfx('levelUp');
+      sayClip(KG.t('say.speedup'));
+    }
+  }
+  /* 连发里的下一个:尽量取上一个键在键盘同一行上相邻的键(紧凑键盘只看当前页),让孩子看到键位关系 */
+  function pickNeighbor(prev) {
+    if (!autoPools || autoPoolsFor !== I.byId('A')) buildAutoPools();
+    var M = G.autoM, pr = prev && (!kb.compact || kb.onPage(prev.code, prev.shift)) && kb.place(prev).rect;
+    if (!pr) return null;
+    var block = autoBlock(), ids = autoPools.alnum.concat(autoPools.other), best = null, bestD = 1e9, i;
+    var px = pr.x + pr.w / 2, py = pr.y + pr.h / 2;
+    for (i = 0; i < ids.length; i++) {
+      var sp = I.byId(ids[i]);
+      if (!sp || sp.code === prev.code || block[sp.id]) continue;
+      if (kb.compact ? !kb.onPage(sp.code, sp.shift) : sp.shift) continue;   // 紧凑键盘:只取当前页;完整键盘:不取上档符号(和原键是同一个键位)
+      var r = kb.place(sp).rect;
+      if (!r) continue;
+      var dx = r.x + r.w / 2 - px, dy = r.y + r.h / 2 - py;
+      var d = Math.abs(dx) + Math.abs(dy) * 6;                // 同一行优先
+      if (M.dir && dx * M.dir < 0) d += 400;                  // 尽量沿同一个方向走(Q → W → E)
+      d += Math.random();
+      if (d < bestD) { bestD = d; best = sp; M._dx = dx; }
+    }
+    if (best) M.dir = M._dx >= 0 ? 1 : -1;
+    return best;
+  }
+  function autoBurstRow(lv) {
+    var B = AM.WAVE.BURST;
+    for (var i = 0; i < B.length; i++) if (lv <= B[i].upTo) return B[i];
+    return B[B.length - 1];
   }
   function updateAutoMode(dt) {
-    var M = G.autoM, A = CFG.AUTO_MODE;
+    var M = G.autoM, V = G.lv, W = AM.WAVE;
     if (!M || G.ending) return;
+    autoLevelCheck();
+    var sprint = G.t >= AM.ROUND_TIME - AM.SPRINT;
+    if (sprint && !V.sprint) {                                // 最后冲刺:单发减少、连发更频繁
+      V.sprint = true;
+      if (M.phase === 'single') M.left = Math.min(M.left, autoSingles(true));
+      fx.banner(KG.t('auto.sprint'), '', '#FF9F45');
+      snd.sfx('ready');
+      sayClip(KG.t('say.sprint'));
+      autoNote(V.log, { t: G.t, ev: 'sprint' });
+    }
     M.t -= dt;
     if (M.t > 0) return;
-    if (G.counts().chars >= G.D.MAX_CHARS) { M.t = A.RETRY; return; }         // 同屏已满:顺延
-    autoThrow();
-    M.t = (A.INTERVAL[G.diff] || A.INTERVAL.easy) * U.rand(1 - A.JITTER, 1 + A.JITTER);
+    if (G.counts().chars >= G.D.MAX_CHARS) { M.t = AM.RETRY; return; }         // 同屏已满:顺延,不硬塞
+    var L = AM.LEVELS[V.eff - 1], gap = L.gap * U.rand(1 - AM.JITTER, 1 + AM.JITTER), spec;
+    if (M.phase === 'burst') {
+      spec = M.i === 0 ? pickAuto(true) : (pickNeighbor(M.prev) || pickAuto(true));
+      if (!autoThrow(spec, M.i > 0)) { M.t = AM.RETRY; return; }               // 连发只朗读第一个
+      autoNote(M.log, { t: G.t, kind: 'burst', i: M.i, n: M.n, id: spec.id, lv: V.eff, page: kb.page });
+      M.prev = spec; M.i++;
+      if (M.i >= M.n) {                                                        // 连发结束:休息,再回到单发
+        M.phase = 'single'; M.left = autoSingles(sprint);
+        M.t = gap * W.REST_K;
+      } else M.t = Math.max(M.bGap, gap * W.BURST_K);
+      return;
+    }
+    spec = autoThrow();
+    if (!spec) { M.t = AM.RETRY; return; }
+    autoNote(M.log, { t: G.t, kind: 'single', id: spec.id, lv: V.eff, page: kb.page });
+    M.left--;
+    if (M.left <= 0) {
+      if (G.t < W.WARMUP) M.left = autoSingles(false);                         // 开局只有单发
+      else {
+        var row = autoBurstRow(V.eff);
+        M.phase = 'burst'; M.n = randInt(row.n); M.i = 0; M.prev = null; M.dir = 0; M.bGap = row.minGap;
+      }
+    }
+    M.t = gap;
   }
+  /* HUD 用:{ lv 生效等级, top 本局最高, frac 到下一级的进度(按得分), max 是否满级, sprint } */
+  G.autoInfo = function () {
+    var V = G.lv;
+    if (!V) return null;
+    var L = AM.LEVELS, cur = L[V.score - 1], nxt = L[V.score];
+    return { lv: V.eff, top: V.top, max: !nxt, frac: nxt ? U.clamp((G.score - cur.score) / (nxt.score - cur.score), 0, 1) : 1, sprint: V.sprint && !G.ending && G.running };
+  };
   /* 距离空闲引导语(10/30/50 秒)前后 GUIDE_QUIET 秒之内 */
   function guideIn() {                        // 距下一次引导语还有几秒;不会再有则 Infinity
     var Id = G.idle;
@@ -644,7 +787,7 @@
     pwClear();                                    // 一局结束:道具全部清空
     if (G.mode === 'find') {
       if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; record = true; }
-    } else if (G.mode !== 'baby' && G.mode !== 'auto') {
+    } else if (G.mode !== 'baby') {
       if (G.score > (d.best[G.mode] || 0)) { d.best[G.mode] = G.score; record = true; }
     }
     KG.store.save();
@@ -654,7 +797,7 @@
       score: G.score, maxCombo: G.maxCombo, sliced: G.sliced, misses: G.misses,
       newItems: G.newItems.slice(), seenList: G.seenList.slice(), record: record,
       stars: G.find ? G.find.stars : 0, findResults: G.find ? G.find.results.slice() : [],
-      powerups: G.pw.got
+      powerups: G.pw.got, topLevel: G.lv ? G.lv.top : 0
     });
   }
 
@@ -821,7 +964,7 @@
   function pwClear() { if (!G.pw) return; G.pw.bubble = null; G.pw.rain = null; G.pw.act = { slow: 0, big: 0, double: 0, shield: 0 }; }
   function pwOn(kind) { return !!G.pw && G.pw.act[kind] > 0; }
   function pwEnabled() { return G.mode !== 'find' && KG.store.data.settings.powerups !== false; }
-  function pwKinds() { return (G.mode === 'baby' || G.mode === 'auto') ? PW.PLAIN : PW.ORDER; }
+  function pwKinds() { return G.mode === 'auto' ? PW.AUTO : (G.mode === 'baby' ? PW.PLAIN : PW.ORDER); }
   function pwNote(list, e) { list.push(e); if (list.length > 300) list.shift(); }
   pwReset();
 

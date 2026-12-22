@@ -59,6 +59,7 @@
       '<div id="timebar"><div id="timefill"></div><div id="timedot"></div></div>',
       '<div id="findCard"><div class="lbl"><span class="em">🔍</span> ' + T('hud.find') + '</div><div class="cap num"></div><div class="rbtn soft em" id="findSay">🔈</div><div class="stars"></div></div>',
       '<div id="toast"></div>', '<div id="pwBar"></div>',
+      '<div id="lvChip"><span class="em">🚀</span><span id="lvNum" class="num"></span><div class="lvbar"><div id="lvFill"></div></div></div>',
       '<div class="rbtn" id="hudPause" style="left:1032px;top:16px">' + ICON.pause + '</div>',
       '<div class="rbtn js-mute" style="left:1112px;top:16px"></div>',
       '<div class="rbtn js-fs" style="left:1192px;top:16px"></div></div>');
@@ -419,6 +420,7 @@
   ui.hudReset = function () {
     hud.tbShow = null; hud.tbOp = null; hud.tbF = null;
     hud.pwKey = null; hud.pwF = []; $('pwBar').innerHTML = '';
+    hud.lvKey = null; hud.lv = null; $('lvChip').style.display = 'none'; $('lvChip').classList.remove('bump'); $('timebar').classList.remove('sprint');
     hud.hearts = -1; hud.total = -1; hud.cap = null; hud.dots = ''; hud.findKey = ''; hud.toastQ = []; hud.toastOn = false; hud.toastUntil = 0;
     $('toast').classList.remove('on'); $('findCard').className = ''; $('hearts').innerHTML = ''; $('dots').innerHTML = '';
   };
@@ -462,6 +464,23 @@
     for (i = 0; i < act.length; i++) {
       var pf = Math.round(U.clamp(act[i].frac, 0, 1) * 100);
       if (hud.pwF[i] !== pf) { hud.pwF[i] = pf; bar.children[i].querySelector('.arc').setAttribute('stroke-dasharray', pf + ' 100'); }
+    }
+    // 自动抛:速度等级(小火箭 + Lv.N + 到下一级的进度);最后冲刺时时间条变色、轻微脉动
+    var AI = G.autoInfo(), lvKey = AI ? AI.lv + '|' + Math.round(AI.frac * 50) + '|' + (AI.sprint ? 1 : 0) : '';
+    if (lvKey !== hud.lvKey) {
+      var chip = $('lvChip');
+      if (AI) {
+        if (hud.lv !== AI.lv) {
+          $('lvNum').textContent = KG.t('auto.lv', { n: AI.lv });
+          if (hud.lv !== undefined && hud.lv !== null && AI.lv > hud.lv) { chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump'); }
+          hud.lv = AI.lv;
+        }
+        $('lvFill').style.width = Math.round(AI.frac * 100) + '%';
+        chip.classList.toggle('max', AI.max);
+      }
+      chip.style.display = AI ? 'flex' : 'none';
+      $('timebar').classList.toggle('sprint', !!(AI && AI.sprint));
+      hud.lvKey = lvKey;
     }
     // 胶囊
     var val = G.hideScore() ? G.sliced : (G.mode === 'find' ? (G.find ? G.find.stars : 0) : G.score);
@@ -530,19 +549,26 @@
   ui.showResult = function (sum) {
     var el = $('result'), h = [], i, mid = '';
     var big, target;
-    var plain = sum.mode === 'baby' || sum.mode === 'auto';      // 宝宝、自动抛:不显示分数
+    var plain = sum.mode === 'baby', auto = sum.mode === 'auto';   // 宝宝:不显示分数;自动抛:得分 + 最高等级 + 认识了这些
     if (plain) { target = sum.sliced; big = '<small>' + t('result.slicedPre') + '</small><span class="n num">0</span><small>' + t(sum.sliced === 1 ? 'result.slicedPost.one' : 'result.slicedPost') + '</small>'; }
     else if (sum.mode === 'find') { target = sum.stars; big = '<span class="em" style="font-size:72px">⭐</span> <span class="n num">0</span><small class="s44 num"> / ' + (CFG.FIND.COUNT * 3) + '</small>'; }
     else { target = sum.score; big = '<span class="n num">0</span>'; }
     h.push('<h2>' + t(sum.kind === 'done' ? 'result.done' : 'result.over') + '</h2>' + dudu(44));
     h.push('<div class="rec"><span class="em">🎉</span> ' + t('result.record') + ' <span class="em">🎉</span></div>');
     h.push('<div class="big">' + big + '</div>');
-    if (plain) {
+    if (plain || auto) {
       var seen = sum.seenList.filter(function (id) { return !!I.byId(id); });
+      if (auto) {
+        var ast = [['🚀', t('result.topLevel'), t('auto.lv', { n: sum.topLevel || 1 }), ''], ['🔥', t('result.maxCombo'), sum.maxCombo, ''], ['✂️', t('result.sliced'), sum.sliced, t('result.unit')]];
+        ast.forEach(function (s, k) {
+          mid += '<div class="stat" style="left:' + (70 + k * 200) + 'px;animation-delay:' + (1.3 + k * 0.12) + 's"><div class="l"><span class="em">' + s[0] + '</span> ' + s[1] + '</div><div class="v num">' + s[2] + '<small>' + s[3] + '</small></div></div>';
+        });
+      }
       if (seen.length) {
-        mid = '<div class="cap-title">' + t('result.seen') + '</div><div class="caps baby">';
-        for (i = 0; i < Math.min(10, seen.length); i++) mid += capHtml(seen[i], 'animation-delay:' + (1.3 + i * 0.07) + 's');
-        if (seen.length > 10) mid += '<span class="keycap" style="color:#5C6090">…</span>';
+        var maxSeen = auto ? 8 : 10;                               // 自动抛:标题和小键帽排在同一行,给上面的三格统计让位
+        mid += auto ? '<div class="caps baby"><span class="lbl">' + t('result.seen') + '</span>' : '<div class="cap-title">' + t('result.seen') + '</div><div class="caps baby">';
+        for (i = 0; i < Math.min(maxSeen, seen.length); i++) mid += capHtml(seen[i], 'animation-delay:' + (1.3 + i * 0.07) + 's');
+        if (seen.length > maxSeen) mid += '<span class="keycap" style="color:#5C6090">…</span>';
         mid += '</div>';
       }
     } else if (sum.mode === 'find') {
@@ -558,7 +584,7 @@
         mid += '<div class="stat" style="left:' + (70 + k * 200) + 'px;animation-delay:' + (1.3 + k * 0.12) + 's"><div class="l"><span class="em">' + s[0] + '</span> ' + s[1] + '</div><div class="v num">' + s[2] + '<small>' + s[3] + '</small></div></div>';
       });
     }
-    h.push('<div class="mid">' + mid + '</div>');
+    h.push('<div class="mid' + (auto ? ' auto' : '') + '">' + mid + '</div>');
     var pwn = sum.powerups || 0, maxNew = pwn ? 6 : 9;            // 有"获得道具"时新发现少摆几个,同一行放得下
     if (sum.newItems.length || pwn) {
       var nr = '<div class="newrow">';

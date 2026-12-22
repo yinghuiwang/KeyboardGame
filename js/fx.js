@@ -15,7 +15,7 @@
 
   var P = [];            // 粒子
   var floats = [], flashes = [], rings = [], glows = [], bubbles = [];
-  var shake = null, vignette = null, subtitle = null, crit = null;
+  var shake = null, vignette = null, subtitle = null, crit = null, banner = null;
   var combo = { n: 0, shownAt: -9, bumpAt: -9, endAt: -9, endN: 0, visible: false };
   var mcv = document.createElement('canvas'), mctx = mcv.getContext('2d');
 
@@ -23,7 +23,7 @@
     count: function () { return P.length; },
     reset: function () {
       P.length = 0; floats.length = 0; flashes.length = 0; rings.length = 0; glows.length = 0; bubbles.length = 0;
-      shake = null; vignette = null; subtitle = null; crit = null;
+      shake = null; vignette = null; subtitle = null; crit = null; banner = null;
       combo.n = 0; combo.visible = false; combo.endAt = -9;
     },
     n: function (base, reducedN) {
@@ -116,6 +116,7 @@
     obs.push({ x0: 640 - 190, y0: fx.comboY - 48, x1: 640 + 190, y1: fx.comboY + 56 });
     if (crit) obs.push({ x0: crit.x - CRIT_W / 2, y0: crit.y - 80, x1: crit.x + CRIT_W / 2, y1: crit.y + 115 });
     var bar = pwBarRect(); if (bar) obs.push(bar);
+    var bn = bannerRect(); if (bn) obs.push(bn);
     var cands = [[0, -70], [0, 90], [-220, -20], [220, -20], [-220, 90], [220, 90], [0, 170], [-380, 40], [380, 40]], best = 1e18, pos = null;
     for (var i = 0; i < cands.length; i++) {
       f.x = U.clamp(x + cands[i][0], 16 + w / 2, CFG.W - 16 - w / 2); f.y = U.clamp(y + cands[i][1], 130, 440);
@@ -152,6 +153,37 @@
   fx.vignette = function () { if (!KG.reduced()) vignette = { age: 0 }; };
   fx.subtitle = function (text, color) { subtitle = { text: text, color: color, age: 0 }; };
   fx.clearSubtitle = function () { subtitle = null; };
+  /* 顶部横幅提示(自动抛的"加速啦! Lv.3"、"最后冲刺!"):画在果冻后面,不遮挡飞行中的字符;联想词气泡、道具浮字会避开它 */
+  fx.banner = function (text, sub, color) {
+    mctx.font = SP.uiFont(52); var w = mctx.measureText(text).width;
+    if (sub) { mctx.font = SP.font(52, 'num'); w += 22 + mctx.measureText(sub).width; }
+    banner = { text: text, sub: sub || '', color: color || '#FFD166', age: 0, w: w };
+  };
+  function bannerRect() {
+    if (!banner) return null;
+    var B = CFG.AUTO_MODE.BANNER;
+    return { x0: 640 - banner.w / 2 - 20, y0: B.Y - 46, x1: 640 + banner.w / 2 + 20, y1: B.Y + 46 };
+  }
+  fx.debugBanner = function () { return banner ? { text: banner.text, sub: banner.sub, age: banner.age, rect: bannerRect() } : null; };
+  fx.drawBanner = function (ctx) {
+    if (!banner) return;
+    var B = CFG.AUTO_MODE.BANNER, t = banner.age, red = KG.reduced();
+    var a = t < 0.2 ? t / 0.2 : (t > B.TIME - 0.4 ? Math.max(0, (B.TIME - t) / 0.4) : 1);
+    var sc = red ? 1 : (t < 0.3 ? 0.7 + 0.3 * U.ease.outBack(t / 0.3) : 1);
+    ctx.save();
+    ctx.globalAlpha = a * 0.92;
+    ctx.translate(640, B.Y); ctx.scale(sc, sc);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    var x = -banner.w / 2;
+    ctx.font = SP.uiFont(52);
+    strokeFill(ctx, banner.text, x, 0, banner.color, C.ink, 9);
+    if (banner.sub) {
+      x += ctx.measureText(banner.text).width + 22;
+      ctx.font = SP.font(52, 'num');
+      strokeFill(ctx, banner.sub, x, 2, '#FFFFFF', C.ink, 9);
+    }
+    ctx.restore();
+  };
 
   fx.crit = function (x, y) {
     var red = KG.reduced();
@@ -216,6 +248,7 @@
   function placeBubble(b, x, y) {
     var obs = bubbleRects();
     var bar = pwBarRect(); if (bar) obs.push(bar);
+    var bn = bannerRect(); if (bn) obs.push(bn);
     obs.push({ x0: 640 - 190, y0: fx.comboY - 48, x1: 640 + 190, y1: fx.comboY + 56 });       // "连击 ×N"的固定区域
     obs.push({ x0: 0, y0: 84, x1: 276, y1: 168 });                                             // 左上"新发现"提示条的位置
     if (crit) obs.push({ x0: crit.x - CRIT_W / 2, y0: crit.y - 80, x1: crit.x + CRIT_W / 2, y1: crit.y + 115 });
@@ -294,6 +327,7 @@
     if (vignette) { vignette.age += dt; if (vignette.age >= 0.57) vignette = null; }
     if (subtitle) { subtitle.age += dt; if (subtitle.age >= CFG.SUBTITLE_TIME + 0.15) subtitle = null; }
     if (crit) { crit.age += dt; if (crit.age >= 1.1) crit = null; }
+    if (banner) { banner.age += dt; if (banner.age >= CFG.AUTO_MODE.BANNER.TIME) banner = null; }
   };
 
   /* ---------- 绘制 ---------- */

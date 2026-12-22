@@ -291,6 +291,7 @@
     }
     if (st === 'playing' || st === 'paused' || st === 'ready' || st === 'result') {
       fx.drawSubtitle(ctx);
+      fx.drawBanner(ctx);                      // 自动抛的升级、冲刺提示:在果冻后面
       G.draw(ctx, now);
       fx.drawParticles(ctx);
       if (st === 'playing') {
@@ -402,6 +403,7 @@
         time: G.t, misses: G.misses, sliced: G.sliced, maxCombo: G.maxCombo, scale: view.s,
         find: G.find ? { index: G.find.idx, target: G.find.spec ? G.find.spec.id : null, code: G.find.spec ? G.find.spec.code : null, phase: G.find.phase, stars: G.find.stars } : null,
         diff: G.diff, autoThrows: G.autoCount || 0,
+        level: G.lv ? { lv: G.lv.eff, scoreLv: G.lv.score, ease: G.lv.ease, top: G.lv.top, missRun: G.lv.missRun, hitRun: G.lv.hitRun, sprint: G.lv.sprint, phase: G.autoM.phase, left: G.autoM.left, wait: G.autoM.t, maxChars: G.D.MAX_CHARS } : null,
         litKeys: kb.litCodes(),
         power: (function () {
           var P = G.pw || {}, b = P.bubble, R = CFG.POWER.BUBBLE.R;

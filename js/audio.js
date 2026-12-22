@@ -67,6 +67,7 @@
  *   'ready'            准备音(同 'countdown')
  *   'item'             道具(礼物泡泡)出现:清脆的上行三连音
  *   'itemGet'          戳破礼物泡泡,道具生效
+ *   'levelUp'          自动抛模式升到新的速度等级
  *   'timeup'           时间到(宝宝、简单的进度条走完)
  *   'finishSoft'       结算开场的轻柔版
  *   'tick'             结算分数滚动滴答
@@ -418,6 +419,12 @@
       bell(v, N.G6, t + 0.19, 0.002, 0.3, 0.16);
       bell(v, N.C7, t + 0.26, 0.002, 0.6, 0.16);
     },
+    levelUp: function (v, t) {                     // 自动抛升级:上行的四个音,像小火箭加速
+      tone(v, 'triangle', N.C5, t, 0.004, 0.16, 0.14);
+      tone(v, 'triangle', N.E5, t + 0.09, 0.004, 0.16, 0.14);
+      tone(v, 'triangle', N.G5, t + 0.18, 0.004, 0.16, 0.14);
+      bell(v, N.C6, t + 0.27, 0.003, 0.5, 0.17);
+    },
     task: function (v, t) {
       bell(v, N.E5, t, 0.002, 0.35, 0.16);
       bell(v, N.G5, t + 0.12, 0.002, 0.35, 0.16);
@@ -486,7 +493,7 @@
     slice: 0.045, powder: 0.08, wrong: 0.15,
     launch: 0.03, combo: 0.045, hover: 0.05, button: 0.03, tick: 0.04, star: 0.03,
     miss: 0.08, word: 0.06, crit: 0.2, bomb: 0.1, heartLoss: 0.2, collect: 0.08,
-    item: 0.3, itemGet: 0.15
+    item: 0.3, itemGet: 0.15, levelUp: 0.5
   };
   var lastPlayed = {};
 

@@ -75,7 +75,7 @@ The interface and the voice are available in English and Simplified Chinese. The
 | 🌈 Jelly Rain | Launches six letters in a row; missing them costs nothing |
 | 🎆 Fireworks | Slices every whole character on screen at once |
 
-Baby and Auto only get Slow Motion, Big Jellies, Jelly Rain and Fireworks; Find It has no power-ups. Power-ups can be turned off in the parent settings.
+Baby only gets Slow Motion, Big Jellies, Jelly Rain and Fireworks, and Auto gets those plus Double Stars; Find It has no power-ups. Power-ups can be turned off in the parent settings.
 
 ## Modes
 
@@ -86,9 +86,26 @@ Baby and Auto only get Slow Motion, Big Jellies, Jelly Rain and Fireworks; Find 
 | Normal | 5–6 | Medium speed, 3 hearts, the game occasionally launches characters by itself |
 | Hard | 6–7 | Fast, 3 hearts, the game keeps launching characters and speeds up; touching a Boomball ends the round |
 | Find It | 3–7 | Hear "Press A", find and press that key, then slice it; 10 questions per round, with stars for accuracy |
-| Auto | 2–7 | No key presses needed: the game keeps launching and naming characters, and the child just slices |
+| Auto | 2–7 | No key presses needed: the game keeps launching and naming characters, and the child just slices. Scored, with eight speed levels: the higher the score, the faster it gets, and it quietly eases off when the child falls behind. No hearts, cannot be lost |
 
 A round lasts 180 seconds in Baby, Easy and Auto.
+
+### Pacing in Auto mode
+
+| Level | Score | Launch interval | On screen | Air time |
+|---|---|---|---|---|
+| 1 | 0 | 2.8 s | 2 | 5.2 s |
+| 2 | 150 | 2.4 s | 2 | 4.6 s |
+| 3 | 400 | 2.0 s | 3 | 4.1 s |
+| 4 | 800 | 1.7 s | 3 | 3.7 s |
+| 5 | 1400 | 1.4 s | 4 | 3.3 s |
+| 6 | 2300 | 1.2 s | 4 | 3.0 s |
+| 7 | 3800 | 1.0 s | 5 | 2.7 s |
+| 8 | 6000 | 0.85 s | 5 | 2.5 s |
+
+- Levelling up gives a short breather and a "Speed up!" banner.
+- Three misses in a row quietly lower the speed by one level (two at most); five hits in a row bring it back. The score is never reduced.
+- The rhythm rises and falls: a few single launches, then a quick burst of two or three neighbouring keys, then a short rest. The first 20 seconds are singles only, and the last 15 seconds are a sprint.
 
 ## Other features
 
