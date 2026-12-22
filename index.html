@@ -2,9 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Jelly Letters · Keyboard Slice Fun</title>
 <link rel="stylesheet" href="css/style.css">
+<!-- PWA:安装到主屏幕与离线缓存(单文件构建会去掉 data-pwa 的标签) -->
+<meta name="theme-color" content="#171A45">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jelly Letters">
+<link data-pwa rel="manifest" href="manifest.webmanifest">
+<link data-pwa rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link data-pwa rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script data-pwa src="js/pwa.js"></script>
 </head>
 <body>
 <canvas id="cv" tabindex="0"></canvas>

@@ -14,6 +14,17 @@
 
     // 启动页、主菜单
     'boot.hint': 'Click, or press any key to start',
+    'boot.hint@touch': 'Tap to start',
+    'rotate.msg': 'Please turn your device sideways',
+    'ready.keys@touch': 'Tap a key below',
+    'menu.fsTip@touch': 'Tap for full screen',
+    'menu.soundTip@touch': 'Tap to turn on sound',
+    'menu.parentTip@touch': 'Tip for parents: play together, side by side',
+    'hold.tip@touch': 'Touch and hold',
+    'hold.parent@touch': 'Parents: touch and hold',
+    'pause.note@touch': 'Touch and hold a button to leave',
+    'codex.shift@touch': 'Tap ⇧, then tap this key',
+    'codex.shiftPage': 'On the #+= page',
     'menu.codex': 'Jelly Book',
     'menu.parent': 'Parents',
     'menu.parentTip': 'Tip for parents: go full screen and play together',
@@ -123,6 +134,12 @@
     'doc.title': '字母果冻星 · 键盘切切乐',
 
     'boot.hint': '点一下，或者按任意键开始',
+    'boot.hint@touch': '点一下开始',
+    'rotate.msg': '请把设备横过来',
+    'ready.keys@touch': '点下面的键',
+    'menu.parentTip@touch': '家长提示：请在旁陪伴',
+    'codex.shift@touch': '先点 ⇧ 再点这个键',
+    'codex.shiftPage': '在 #+= 那一页',
     'menu.codex': '果冻图鉴',
     'menu.parent': '家长',
     'menu.parentTip': '家长提示：建议全屏，并在旁陪伴',
@@ -224,9 +241,11 @@
     try { return KG.store.data.settings.lang === 'zh' ? 'zh' : 'en'; } catch (e) { return 'en'; }
   }
   function t(key, params) {
-    var L = lang(), s = STR[L][key];
+    var L = lang(), s, touch = !!(KG.input && KG.input.mode === 'touch');
+    if (touch) s = STR[L][key + '@touch'];                // 触屏说法:最近一次输入是手指时优先用
+    if (s === undefined) s = STR[L][key];
     if (s === undefined) {
-      s = EN[key];
+      s = (touch && EN[key + '@touch']) || EN[key];
       if (KG.debug && !warned[L + ':' + key]) {
         warned[L + ':' + key] = 1;
         try { console.warn('[i18n] missing "' + key + '" for ' + L); } catch (e) { /* ignore */ }

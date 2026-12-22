@@ -1164,6 +1164,8 @@
     speechAvailable: false,
 
     init: function () {
+      /* iOS:声明为"播放"类音频,静音拨片拨到静音时也出声(支持 Audio Session API 的 Safari) */
+      try { if (W.navigator && W.navigator.audioSession) W.navigator.audioSession.type = 'playback'; } catch (e) {}
       try {
         if (!ctx) {
           var AC = W.AudioContext || W.webkitAudioContext;

@@ -26,6 +26,18 @@ const outFile = path.join(outDir, '字母果冻星.html');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 let html = read('index.html');
 
+// 核对 sw.js 的预缓存清单:index.html 引用的每个文件都应在里面,否则装成 PWA 后离线会缺文件。
+{
+  const sw = read('sw.js');
+  const refs = [];
+  html.replace(/<(?:link|script)\b[^>]*\b(?:href|src)="([^"]+)"/g, (_, u) => refs.push(u));
+  const missing = refs.filter((u) => !sw.includes(`'${u}'`));
+  if (missing.length) throw new Error(`sw.js 的 PRECACHE 缺少:${missing.join('、')}`);
+}
+
+// 单文件版不需要 PWA 相关的标签(清单、图标、service worker 注册)。
+html = html.replace(/[ \t]*<(?:link|script)\b[^>]*\bdata-pwa\b[^>]*>(?:<\/script>)?\n?/g, '');
+
 const cssRefs = [];
 const jsRefs = [];
 html.replace(/<link\s+rel="stylesheet"\s+href="([^"]+)"\s*>/g, (_, href) => cssRefs.push(href));

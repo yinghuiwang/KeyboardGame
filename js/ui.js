@@ -125,6 +125,8 @@
   }
 
   /* ---------- 通用交互 ---------- */
+  function hoverSfx() { if (!KG.input || KG.input.mode !== 'touch') snd.sfx('hover'); }      // 手指没有"悬停":触屏时不出悬停音
+  function isTouchEv(e) { return !!e && !!e.pointerType && e.pointerType !== 'mouse'; }
   function click(el, fn, silent) {
     if (!el) return;
     el.addEventListener('click', function (e) {
@@ -132,7 +134,7 @@
       if (!silent) snd.sfx('button');
       fn(e);
     });
-    el.addEventListener('mouseenter', function () { snd.sfx('hover'); });
+    el.addEventListener('mouseenter', hoverSfx);
   }
 
   var holds = [];
@@ -143,6 +145,8 @@
       if (shielded() || h.active || el.classList.contains('disabled')) return;
       if (e.button !== undefined && e.button > 0) return;
       h.active = true; h.t0 = U.now();
+      h.pid = isTouchEv(e) ? e.pointerId : null;
+      if (h.pid !== null) { try { el.setPointerCapture(h.pid); } catch (x) { /* ignore */ } }   // 手指:滑出一点也还算按着(容差见 move)
       var w = el.offsetWidth + 12, hh = el.offsetHeight + 12;
       var rx = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, el.offsetHeight / 2) + 6;
       var d = document.createElement('div');
@@ -170,11 +174,20 @@
       snd.sfx('longpressDone');
       fn();
     };
+    /* 手指按住时难免抖动:滑出按钮边缘 HOLD_SLOP 像素以内都不算松手;鼠标仍是移出即取消 */
+    function leave(e) { if (isTouchEv(e) && h.pid !== null) return; cancel(); }
+    function move(e) {
+      if (!h.active || h.pid === null || e.pointerId !== h.pid) return;
+      var r = el.getBoundingClientRect(), m = CFG.TOUCH.HOLD_SLOP;
+      if (e.clientX < r.left - m || e.clientX > r.right + m || e.clientY < r.top - m || e.clientY > r.bottom + m) cancel();
+    }
+    function up(e) { if (h.pid !== null && isTouchEv(e) && e.pointerId !== h.pid) return; cancel(); }
     el.addEventListener('pointerdown', start);
-    el.addEventListener('pointerup', cancel);
-    el.addEventListener('pointerleave', cancel);
-    el.addEventListener('pointercancel', cancel);
-    el.addEventListener('mouseenter', function () { snd.sfx('hover'); });
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointerleave', leave);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('mouseenter', hoverSfx);
   }
   ui.cancelHolds = function () {
     holds.slice().forEach(function (h) {
@@ -312,6 +325,7 @@
     list = root.querySelectorAll('.card .tag');
     for (i = 0; i < list.length; i++) list[i].textContent = t('menu.last');
     ui.pauseSmall($('pause').classList.contains('small'));
+    if (rotEl) rotEl.querySelector('p').textContent = t('rotate.msg');
     list = root.querySelectorAll('.tip');
     for (i = 0; i < list.length; i++) if (list[i].parentNode) list[i].parentNode.removeChild(list[i]);
     soundTipKill = null;
@@ -319,6 +333,26 @@
     if (KG.app && KG.app.state === 'codex') renderCodex(true);
     ui.refreshControls();
   };
+  /* 输入方式变了(手指 ↔ 键盘鼠标):提示文案跟着换。正在玩时先记下,离开游戏画面再换,免得一边按键一边切时反复重排 */
+  var modeDirty = false;
+  ui.inputModeChanged = function () {
+    if (!root) return;
+    if (KG.app && KG.app.state === 'playing') { modeDirty = true; return; }
+    modeDirty = false; ui.applyLang();
+  };
+  /* 全屏按钮该不该有:浏览器不支持全屏(如 iPhone Safari)或已经是装到主屏幕的独立窗口,就不显示 */
+  function noFs() {
+    var el = document.documentElement;
+    try {
+      if (!(el.requestFullscreen || el.webkitRequestFullscreen)) return true;
+      if (document.fullscreenEnabled === false || document.webkitFullscreenEnabled === false) return true;
+      if (navigator.standalone === true) return true;
+      if (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches) &&
+        !(document.fullscreenElement || document.webkitFullscreenElement)) return true;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+  ui.noFs = noFs;
   function drawDudus(now) {
     var list = root.querySelectorAll('.layer.on canvas.dudu, .panel.on canvas.dudu');
     for (var i = 0; i < list.length; i++) {
@@ -351,7 +385,7 @@
   };
   /* 全屏提示:紧凑、左移,不压"家长"小字和下面的卡片;声音提示还在时先等它消失 */
   function fsTip() {
-    if (KG.app.state !== 'menu') return;
+    if (KG.app.state !== 'menu' || noFs()) return;
     if (soundTipKill) { setTimeout(fsTip, 600); return; }
     ui.tip($('menuFs'), t('menu.fsTip'), 4000, false, { dx: -26, compact: true, maxRight: 1186 });
   }
@@ -611,7 +645,7 @@
     } else {
       if (KG.i18n.en()) h += '<div class="l1 zh">' + esc(I.enName(sp)) + '</div>';          // 英文界面只写英文名
       else h += '<div class="l1 zh">' + esc(sp.zh) + '</div><div class="l2 en num">' + esc(sp.en) + '</div>';
-      if (sp.shift) h += '<div class="l3 sh">' + t('codex.shift') + '</div>';
+      if (sp.shift) h += '<div class="l3 sh">' + t(KG.kb.compact ? 'codex.shiftPage' : 'codex.shift') + '</div>';
     }
     h += '<div class="cnt">' + (lit ? t(n === 1 ? 'codex.count.one' : 'codex.count', { n: n }) : t('codex.none')) + '</div><div class="rbtn soft em" id="cdxSay">🔈</div>';
     el.innerHTML = h;
@@ -648,7 +682,8 @@
     if (state === 'menu') ui.menuEnter();
     if (state === 'codex' && prev !== 'codex') ui.openCodex();
     if (state !== 'codex') ui.codexSel = null;
-    if (state === 'paused') ui.pauseSmall(KG.view.s < CFG.MIN_SCALE);
+    if (state === 'paused') ui.pauseSmall(KG.app.tooSmall());
+    if (modeDirty && state !== 'playing') { modeDirty = false; ui.applyLang(); }
     if (state !== 'menu' && soundTipKill) { soundTipKill(); soundTipKill = null; }
     ui.refreshControls();
   };
@@ -671,12 +706,27 @@
     if (now - lastSlow > 0.5) { lastSlow = now; checkSoundTip(); }
   };
 
+  var rotEl = null;
   ui.layout = function () {
-    var v = KG.view;
+    var v = KG.view, touch = !!v.touch, nofs = noFs(), i;
     root.style.transform = 'translate(' + v.ox + 'px,' + v.oy + 'px) scale(' + v.s + ')';
-    var k = Math.max(1, 44 / (64 * v.s));
-    var list = root.querySelectorAll('#hud .rbtn[style]');
-    for (var i = 0; i < list.length; i++) list[i].style.transform = k > 1 ? 'scale(' + k + ')' : '';
+    root.classList.toggle('small', !!v.small);                    // 小触屏:关键文字和按钮放大
+    root.classList.toggle('compactkb', !!KG.kb.compact);
+    root.classList.toggle('nofs', nofs);
+    /* 右上角圆按钮:屏幕上至少 44 像素;触屏时按放大后的尺寸重新排开,没有全屏按钮就往右补位 */
+    var k = Math.max(1, CFG.TOUCH.MIN_BTN_PX / (64 * v.s));
+    root.style.setProperty('--bk', k.toFixed(3));
+    var step = touch ? Math.max(80, Math.ceil(64 * k) + 8) : 80;
+    ['hud', 'menu'].forEach(function (id) {
+      var all = $(id).querySelectorAll('.rbtn[style]'), vis = [];
+      for (i = 0; i < all.length; i++) if (!(nofs && all[i].classList.contains('js-fs'))) vis.push(all[i]);
+      for (i = 0; i < vis.length; i++) {
+        vis[i].style.left = (1192 - (vis.length - 1 - i) * step) + 'px';
+        if (id === 'hud' || touch) vis[i].style.transform = k > 1 ? 'scale(' + k + ')' : '';
+        else vis[i].style.transform = '';
+      }
+    });
+    if (rotEl) rotEl.classList.toggle('on', !!v.portrait);        // 竖屏:盖住一切,请横过来
   };
 
   ui.init = function () {
@@ -687,6 +737,10 @@
     if (F.emoji) root.style.setProperty('--emoji', F.emoji);
     root.style.setProperty('--numw', SP.rounded() ? 400 : 800);
     buildDom();
+    rotEl = document.createElement('div');                        // "请把设备横过来"(在 #ui 之外,不随舞台缩放)
+    rotEl.id = 'rotate';
+    rotEl.innerHTML = '<div class="ph"><i></i></div><p></p>';
+    document.body.appendChild(rotEl);
     click($('btnLang'), function () { KG.app.setLang(KG.i18n.en() ? 'zh' : 'en'); });
     // 主菜单
     click($('btnCodex'), function () { KG.app.go('codex'); });

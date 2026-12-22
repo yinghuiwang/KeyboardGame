@@ -12,12 +12,40 @@
 
 ## 怎么玩
 
-不需要安装,也不需要联网。
+- **在线玩**:用浏览器打开 <https://yinghuiwang.github.io/KeyboardGame/>,电脑、平板、手机都可以。
+- **装到手机或平板**:见下面的[安装到 iOS 和 Android](#安装到-ios-和-android)。
+
+在本地运行不需要安装,也不需要联网:
 
 - **直接玩**:下载仓库后双击 `index.html`,建议用 Chrome 并点右上角的全屏按钮。
 - **单文件版**:运行 `node tools/build.js`,生成 `dist/字母果冻星.html`。样式、脚本和语音经压缩后都内置在这一个文件里,可以单独拷给别人。压缩通过 `npx` 调用 esbuild(首次运行需联网下载);加 `--no-minify` 可跳过压缩。
 
-操作只有两样:按键盘,动鼠标(不用点击)。
+操作只有两样。电脑上:按键盘,动鼠标(不用点击)。触屏上:点虚拟键盘上的键,手指拖动来切。
+
+## 安装到 iOS 和 Android
+
+游戏是一个 PWA(渐进式网页应用):添加到主屏幕后,像 App 一样全屏打开,没有网络也能玩。用手机浏览器第一次打开在线地址时会自动弹出这份引导,之后启动页和主菜单的左下角一直有安装入口。
+
+**iPhone 和 iPad(Safari)**
+
+1. 用 Safari 打开 <https://yinghuiwang.github.io/KeyboardGame/>。
+2. 点工具栏上的"分享"按钮。
+3. 向下滑动,点"添加到主屏幕",再点"添加"。
+
+**Android(Chrome)**
+
+1. 用 Chrome 打开 <https://yinghuiwang.github.io/KeyboardGame/>。
+2. 点引导里的"立即安装";或者点右上角 ⋮ 菜单,选"安装应用"或"添加到主屏幕"。
+3. 确认。
+
+微信等应用内置的浏览器无法安装,请先在 Safari 或 Chrome 里打开链接。玩的时候把设备横过来。
+
+### 触屏操作
+
+- **点键**:点虚拟键盘上的键抛出字符;**拖动**:手指划过果冻把它切开。可以多指同时切,也可以一只手点键、另一只手切。
+- **Shift** 是一次性的:先点 Shift,再点一个键,抛出它的上档符号。
+- **手机和小平板**使用放大的键盘,分三页(字母、数字和常用符号、其余符号和功能键);游戏自动抛出或出题时会自己翻到对应的页。大平板显示完整键盘。
+- 接上蓝牙键盘后,和电脑上一样玩。
 
 ## 玩法
 
@@ -66,7 +94,7 @@
 
 纯 HTML5 Canvas 加原生 JavaScript,零依赖,无构建步骤,`file://` 下可直接运行。
 
-- 画面全部用代码绘制,没有图片素材。
+- 画面全部用代码绘制;唯一的图片文件是 `icons/` 里的应用图标。
 - 音效和背景音乐用 Web Audio 实时合成。
 - 朗读优先播放内置的语音片段,缺失时退回浏览器的 `speechSynthesis`。
 - 切分用"字符贴图加凸多边形裁剪区"实现,每一刀把多边形一分为二。
@@ -77,6 +105,7 @@ css/style.css       界面样式
 js/data.js          按键表、键位、配色、联想词、图鉴分组
 js/voice-data.js    语音片段(生成物,不要手改)
 js/audio.js         音效合成、朗读、背景音乐
+js/i18n.js          界面的中英文文案
 js/config.js        全部玩法数值:难度、计分、连击、暴击、碎片等
 js/game.js          引擎:抛出、切分、计分、各模式规则
 js/sprites.js       果冻贴图绘制与缓存
@@ -86,7 +115,11 @@ js/input.js         键盘与鼠标输入
 js/ui.js            菜单、HUD、暂停、结算、图鉴、设置
 js/main.js          缩放、状态机、主循环、调试接口
 js/store.js         本地存档
+js/pwa.js           注册 service worker,移动端安装引导
 js/util.js          数学与几何工具
+sw.js               service worker:离线缓存
+manifest.webmanifest  应用清单
+icons/              应用图标
 tools/build.js      生成单文件版
 tools/gen-voice.py  重新生成语音片段
 docs/               需求、设计和裁决文档
@@ -108,7 +141,7 @@ docs/               需求、设计和裁决文档
 
 ## 兼容性
 
-在 macOS 的 Chrome(Chromium)上开发和测试。Safari 和 Windows 上的浏览器没有实测;触屏设备不在支持范围内。
+在 macOS 的 Chrome(Chromium)上开发和测试,触屏和手机尺寸是用 Chromium 的设备模拟测的。真实的手机和平板、Safari、Windows 上的浏览器还没有实测。
 
 ## 文档
 

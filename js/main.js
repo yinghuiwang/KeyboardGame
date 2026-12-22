@@ -6,7 +6,7 @@
   var U = KG.U, CFG = KG.CFG, SP = KG.sprites, fx = KG.fx, kb = KG.kb, G = KG.game, ui = KG.ui, inp = KG.input, snd = KG.snd, I = KG.items;
   var C = CFG.C;
   var cv, ctx;
-  var view = KG.view = { s: 1, ox: 0, oy: 0, dpr: 1, w: 1280, h: 720 };
+  var view = KG.view = { s: 1, ox: 0, oy: 0, dpr: 1, w: 1280, h: 720, portrait: false, touch: false, small: false };
   KG.debug = /[?&]debug=1/.test(location.search);
 
   function audio(fn) { try { if (KG.audio) fn(KG.audio); } catch (e) { /* 音频出错不影响游戏 */ } }
@@ -58,7 +58,23 @@
     inp.resetTrail();
     ui.sync(state, prev);
     scene();
+    wakeSync();
   };
+  /* 游戏进行中不让屏幕自动熄灭(支持 Screen Wake Lock 的浏览器);暂停、离开、隐藏时放开 */
+  var wake = null, wakeBusy = false;
+  function wakeSync() {
+    var want = (app.state === 'playing' || app.state === 'ready') && !document.hidden;
+    try {
+      if (want && !wake && !wakeBusy && navigator.wakeLock && navigator.wakeLock.request) {
+        wakeBusy = true;
+        navigator.wakeLock.request('screen').then(function (l) {
+          wakeBusy = false; wake = l;
+          l.addEventListener('release', function () { if (wake === l) wake = null; });
+          wakeSync();
+        }, function () { wakeBusy = false; });
+      } else if (!want && wake) { var w = wake; wake = null; w.release().catch(function () {}); }
+    } catch (e) { wakeBusy = false; }
+  }
   app.bootDone = function () {
     if (app.state !== 'boot') return;
     snd.sfx('button');
@@ -80,7 +96,9 @@
     app.go('ready');
     snd.sfx('ready');
   };
-  function tooSmall() { return view.s < CFG.MIN_SCALE; }
+  /* "窗口太小,请拉大":只对电脑生效;触屏设备的屏幕拉不大,改用紧凑键盘和放大的界面 */
+  function tooSmall() { return !view.touch && view.s < CFG.MIN_SCALE; }
+  app.tooSmall = tooSmall;
   function holdForSmall() {
     snd.hush(); inp.clearKeys();
     app.go('paused');
@@ -95,7 +113,7 @@
     audio(function (a) { a.suspend(); });
   };
   app.resume = function () {
-    if (app.state !== 'paused' || view.s < CFG.MIN_SCALE) return;
+    if (app.state !== 'paused' || tooSmall() || view.portrait) return;
     audio(function (a) { a.resume(); });
     inp.clearKeys();
     app.readyKind = 'resume'; app.readyTotal = CFG.RESUME_TIME; app.readyT = CFG.RESUME_TIME;
@@ -160,16 +178,43 @@
   function onResize() {
     var w = window.innerWidth || 1280, h = window.innerHeight || 720;
     var dpr = Math.min(window.devicePixelRatio || 1, CFG.MAX_DPR);
+    var sa = safeArea(), aw = Math.max(1, w - sa.l - sa.r), ah = Math.max(1, h - sa.t - sa.b);   // 避开刘海和手势条
     view.w = w; view.h = h; view.dpr = dpr;
-    view.s = Math.min(w / CFG.W, h / CFG.H);
-    view.ox = (w - CFG.W * view.s) / 2; view.oy = (h - CFG.H * view.s) / 2;
+    view.s = Math.min(aw / CFG.W, ah / CFG.H);
+    view.ox = sa.l + (aw - CFG.W * view.s) / 2; view.oy = sa.t + (ah - CFG.H * view.s) / 2;
+    view.touch = inp.touchDevice();
+    view.portrait = view.touch && h > w;                          // 触屏竖着拿:盖一层"请横过来"
+    view.small = view.touch && view.s < CFG.TOUCH.SMALL_SCALE;
+    if (!view.portrait) {                                         // 键帽在屏幕上太窄(按实际缩放算,不看 UA):换成分页的紧凑键盘
+      var kw = ((KG.KEYS || {}).KeyA || {}).rect ? KG.KEYS.KeyA.rect.w : 48;
+      kb.setCompact(view.touch && kw * view.s < CFG.COMPACT.MIN_KEY_PX);
+    }
     var bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
     if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
     ui.layout();
-    if (view.s < CFG.MIN_SCALE) {
+    if (view.portrait && (app.state === 'playing' || app.state === 'ready')) app.pause('rotate');
+    if (tooSmall()) {
       if (app.state === 'playing' || app.state === 'ready') app.pause('small');
       if (app.state === 'paused') ui.pauseSmall(true);
     } else if (app.state === 'paused') ui.pauseSmall(false);
+  }
+  /* 安全区(刘海、圆角、底部手势条):用一个带 env() 内边距的探针元素读出来 */
+  var probe = null;
+  function safeArea() {
+    var z = { l: 0, r: 0, t: 0, b: 0 };
+    try {
+      if (!probe) {
+        probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+          'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+        document.body.appendChild(probe);
+      }
+      var cs = getComputedStyle(probe);
+      z.t = parseFloat(cs.paddingTop) || 0; z.r = parseFloat(cs.paddingRight) || 0;
+      z.b = parseFloat(cs.paddingBottom) || 0; z.l = parseFloat(cs.paddingLeft) || 0;
+    } catch (e) { /* 不支持 env():按 0 */ }
+    if (KG.debugSafe) z = KG.debugSafe;                            // 自动化测试用:模拟刘海
+    return z;
   }
 
   /* ================= 背景 ================= */
@@ -236,8 +281,9 @@
       var o;
       if (st === 'codex' && ui.codexSel) {
         var sel = ui.codexSel, codes = sel.id === 'Shift' ? ['ShiftLeft', 'ShiftRight'] : [sel.code];
-        if (sel.shift) codes = codes.concat(['ShiftLeft', 'ShiftRight']);
-        o = { target: codes, targetArrow: true, arrowFor: codes[0], dim: true, reduce: KG.reduced() };
+        if (sel.shift && !kb.compact) codes = codes.concat(['ShiftLeft', 'ShiftRight']);
+        kb.showFor(sel.code, sel.shift);                               // 紧凑键盘:翻到这个字符所在的页
+        o = { target: codes, targetArrow: true, arrowFor: codes[0], targetShift: !!sel.shift, dim: true, reduce: KG.reduced() };
       } else if (st === 'playing' || st === 'paused' || st === 'ready') {
         o = G.kbOpts();
         if (st === 'ready' && app.readyKind === 'new') o.sweep = (app.readyTotal - app.readyT) / 1.0 * 1.18;
@@ -249,9 +295,12 @@
       G.draw(ctx, now);
       fx.drawParticles(ctx);
       if (st === 'playing') {
-        var live = now - inp.lastMove < 0.1;
-        var spd = live ? inp.speed : 0;
-        fx.drawTrail(ctx, inp.trail, inp.head, now, inp.trail.length >= 2 && (spd >= CFG.CUT.MIN_SPEED || now - inp.lastMove < 0.22), spd >= G.D.CRIT_SPEED);
+        var strokes = inp.strokes();                                   // 鼠标一条,每根手指各一条
+        for (var si = 0; si < strokes.length; si++) {
+          var S = strokes[si], live = now - S.lastMove < 0.1;
+          var spd = live ? S.speed : 0;
+          fx.drawTrail(ctx, S.trail, S.head, now, S.trail.length >= 2 && (spd >= CFG.CUT.MIN_SPEED || now - S.lastMove < 0.22), spd >= G.D.CRIT_SPEED);
+        }
       }
       fx.drawTexts(ctx, { hideScore: G.hideScore(), comboFrac: G.D.COMBO_WINDOW > 0 ? G.comboT / G.D.COMBO_WINDOW : 0 });
       fx.drawBubbles(ctx);                     // 联想词气泡在飘分、连击、暴击文字之上
@@ -288,7 +337,7 @@
     var st = app.state;
     if (st === 'playing') {
       app.playAccum += dt;
-      G.knifeSpeed = (U.now() - inp.lastMove < 0.1) ? inp.speed : 0;
+      G.knifeSpeed = inp.liveSpeed();
       G.update(dt, true);
     } else if (st === 'ready') {
       if (app.readyKind === 'new') G.update(dt, false);
@@ -333,7 +382,8 @@
         time: G.t, misses: G.misses, sliced: G.sliced, maxCombo: G.maxCombo, scale: view.s,
         find: G.find ? { index: G.find.idx, target: G.find.spec ? G.find.spec.id : null, code: G.find.spec ? G.find.spec.code : null, phase: G.find.phase, stars: G.find.stars } : null,
         diff: G.diff, autoThrows: G.autoCount || 0,
-        litKeys: kb.litCodes()
+        litKeys: kb.litCodes(),
+        input: inp.mode, compact: kb.compact, page: kb.page, sticky: kb.sticky, portrait: view.portrait, strokes: inp.strokes().filter(function (S) { return S.trail.length > 0; }).length
       };
     },
     start: function (mode) {
@@ -357,7 +407,10 @@
     window.addEventListener('resize', onResize, false);
     window.addEventListener('blur', away, false);
     window.addEventListener('focus', back, false);
-    document.addEventListener('visibilitychange', function () { if (document.hidden) away(); else back(); }, false);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) away(); else back(); wakeSync(); }, false);
+    window.addEventListener('orientationchange', function () { onResize(); setTimeout(onResize, 300); }, false);   // iOS 转屏后尺寸稍晚才稳定
+    try { if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize, false); } catch (e0) { /* ignore */ }
+    try { window.matchMedia('(pointer: coarse)').addEventListener('change', onResize); } catch (e1) { /* 旧浏览器 */ }
     function fsChange() {
       var fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
       if (!fs && (app.state === 'playing' || app.state === 'ready') && U.now() - (app.fsExitByButton || -9) > 1.5) {

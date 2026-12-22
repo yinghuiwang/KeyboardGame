@@ -12,12 +12,40 @@ A keyboard discovery game for children aged 2–7 that runs in the browser. Pres
 
 ## Getting started
 
-Nothing to install, and no network connection is needed.
+- **Play online**: open <https://yinghuiwang.github.io/KeyboardGame/> in a browser, on a computer, tablet or phone.
+- **Install on a phone or tablet**: see [Install on iOS and Android](#install-on-ios-and-android) below.
+
+To run it locally, nothing needs to be installed and no network connection is needed:
 
 - **Play directly**: download the repository and double-click `index.html`. Chrome is recommended; click the fullscreen button in the top-right corner.
 - **Single-file build**: run `node tools/build.js` to produce `dist/字母果冻星.html`. Styles, scripts and voice clips are minified and embedded in that one file, so it can be shared on its own. Minification uses esbuild through `npx` (downloaded on first run); pass `--no-minify` to skip it.
 
-There are only two controls: press keys, and move the mouse (no clicking).
+There are only two controls. On a computer: press keys, and move the mouse (no clicking). On a touch screen: tap keys on the on-screen keyboard, and drag a finger to slice.
+
+## Install on iOS and Android
+
+The game is a Progressive Web App: added to the Home Screen, it opens full screen like an app and works offline. Opening the online link in a mobile browser shows this guide automatically the first time, and an install button stays in the bottom-left corner of the start screen and main menu.
+
+**iPhone and iPad (Safari)**
+
+1. Open <https://yinghuiwang.github.io/KeyboardGame/> in Safari.
+2. Tap the Share button in the toolbar.
+3. Scroll down and tap "Add to Home Screen", then tap "Add".
+
+**Android (Chrome)**
+
+1. Open <https://yinghuiwang.github.io/KeyboardGame/> in Chrome.
+2. Tap "Install now" in the guide, or open the ⋮ menu and tap "Install app" or "Add to Home screen".
+3. Confirm.
+
+In-app browsers such as WeChat cannot install apps; open the link in Safari or Chrome first. Hold the device sideways to play.
+
+### Touch controls
+
+- **Tap a key** on the on-screen keyboard to launch its character; **drag a finger** across a jelly to slice it. Several fingers can slice at once, and one hand can tap keys while the other slices.
+- **Shift** is one-shot: tap Shift, then tap a key to launch its shifted symbol.
+- **Phones and small tablets** get an enlarged keyboard split into three pages (letters, digits and common symbols, other symbols and function keys); the game flips to the right page by itself when it launches or asks for a character. Larger tablets show the full keyboard.
+- A Bluetooth keyboard still works as on a computer.
 
 ## Languages
 
@@ -69,7 +97,7 @@ A web page cannot block system shortcuts such as Cmd+Q, Cmd+W and Cmd+Tab. For v
 
 Plain HTML5 Canvas and vanilla JavaScript, with zero dependencies and no build step required. It runs straight from `file://`.
 
-- Everything on screen is drawn in code; there are no image assets.
+- Everything on screen is drawn in code; the only image files are the app icons in `icons/`.
 - Sound effects and background music are synthesised live with Web Audio.
 - Speech plays the embedded voice clips first and falls back to the browser's `speechSynthesis` when a clip is missing.
 - Slicing is implemented as a character texture plus a convex clipping polygon; each cut splits the polygon in two.
@@ -90,7 +118,11 @@ js/input.js         Keyboard and mouse input
 js/ui.js            Menu, HUD, pause, results, Jelly Book, settings
 js/main.js          Scaling, state machine, main loop, debug interface
 js/store.js         Local save data
+js/pwa.js           Service worker registration and the mobile install guide
 js/util.js          Math and geometry helpers
+sw.js               Service worker: offline cache
+manifest.webmanifest  Web app manifest
+icons/              App icons
 tools/build.js      Builds the single-file version
 tools/gen-voice.py  Regenerates the voice clips
 docs/               Requirements, design and decision documents
@@ -112,7 +144,7 @@ The clips come from Microsoft Edge's read-aloud service and are intended for per
 
 ## Compatibility
 
-Developed and tested on Chrome (Chromium) on macOS. Safari and browsers on Windows have not been tested. Touch devices are not supported.
+Developed and tested on Chrome (Chromium) on macOS, including touch and mobile viewports through Chromium's device emulation. It has not yet been tested on real phones or tablets, in Safari, or in browsers on Windows.
 
 ## Documentation
 

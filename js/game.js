@@ -93,7 +93,9 @@
   function launch(spec, D, opt) {
     opt = opt || {};
     var S = D.CHAR_SIZE, tex = SP.get(spec, S);
-    var x0 = spec.launch.x, y0 = spec.launch.y;
+    if (opt.auto) kb.showFor(spec.code, spec.shift);       // 紧凑键盘:自动抛出的先翻到它所在的那一页
+    var place = kb.place(spec);                                              // 发射点和键位:紧凑键盘下另算
+    var x0 = place.launch.x, y0 = place.launch.y;
     var M = Math.max(S / 2 + 40, Math.max(-tex.ox, tex.ox + tex.w) + 6);      // 宽字形按贴图实际半宽留边
     var xs = U.clamp(x0, M, CFG.W - M);                                        // 贴边的键:起飞后很快滑回舞台内
     var f = flight(xs, y0, D, S, function () { return U.clamp(xs + U.rand(-D.SPREAD_X, D.SPREAD_X), M, CFG.W - M); });
@@ -114,15 +116,15 @@
     }
     // 表现
     snd.sfx('launch', { pan: pan(x0) });
-    if (spec.rect) fx.sparks(x0, spec.rect.y, spec.color); else kb.spot(x0, y0, spec.color.main);
+    if (place.rect) fx.sparks(x0, place.rect.y, spec.color); else kb.spot(x0, y0, spec.color.main);
     var sp = I.speech(spec);
     var so = { lang: sp.lang, priority: 'char' };
     if (opt.auto && G.D.AUTO && G.D.AUTO.SPEAK_IDLE_ONLY) so.onlyIfIdle = true;
     snd.say(sp.text, so);
     fx.subtitle(I.caption(spec), spec.color.main);
-    if (opt.auto && spec.rect) {
+    if (opt.auto && place.rect) {
       kb.flash(spec.code, 'auto', opt.flash || 0.3);
-      if (spec.shift) kb.flash('ShiftLeft', 'auto', opt.flash || 0.3);       // 上档符号:同时点亮 Shift
+      if (spec.shift && !kb.compact) kb.flash('ShiftLeft', 'auto', opt.flash || 0.3);       // 上档符号:同时点亮 Shift
     }
     maybeBomb(x0, D);
     return o;
@@ -400,7 +402,7 @@
     G.objs.forEach(function (o) { if (o.type === 'char') onScreen[o.spec.id] = 1; });
     var pool = I.pool(G.D.AUTO.POOL).filter(function (id) { return !onScreen[id]; });
     if (!pool.length) return false;
-    launch(I.byId(U.pick(pool)), G.D, { auto: true });
+    launch(I.byId(U.pick(nearPage(pool))), G.D, { auto: true });
     return true;
   }
   function updateAuto(dt) {
@@ -417,6 +419,12 @@
 
   /* ---------- 自动选字(自动抛模式、宝宝档空闲自动抛共用) ----------
    * 字母数字约 80%,其余为符号(含上档)和功能键;优先没点亮的;最近几个和场上已有的不重复;只取虚拟键盘上有键位的 */
+  /* 紧凑键盘:自动选字大多留在当前页,少翻页(找不到就不限) */
+  function nearPage(list) {
+    if (!kb.compact || Math.random() >= CFG.COMPACT.STAY_P) return list;
+    var here = list.filter(function (id) { var sp = I.byId(id); return sp && kb.onPage(sp.code, sp.shift); });
+    return here.length ? here : list;
+  }
   var autoPools = null, autoPoolsFor = null;
   function buildAutoPools() {
     var al = [], ot = [], seen = {};
@@ -434,6 +442,7 @@
     function from(list) {
       var ok = list.filter(function (id) { return !block[id]; });
       if (!ok.length) return null;
+      ok = nearPage(ok);
       var unlit = ok.filter(function (id) { return !(codex[id] > 0); });
       return U.pick(unlit.length && Math.random() < P.UNLIT_P ? unlit : ok);
     }
@@ -521,6 +530,8 @@
     F.spec = I.byId(F.list[F.idx]);
     F.errors = 0; F.drops = 0; F.phase = 'ask'; F.askAt = U.now();
     F.blinkFrom = G.t + KG.store.data.settings.findHintDelay;
+    F.paged = false;
+    kb.showFor(F.spec.code, F.spec.shift);                                   // 紧凑键盘:出题时就翻到目标所在的页(难度略降)
     snd.sfx('task');
     findPrompt();
     G.noteKey();
@@ -590,6 +601,8 @@
     var F = G.find;
     if (F && F.spec && F.phase === 'ask' && G.t >= F.blinkFrom) {
       o.target = G.findTargetCodes(); o.targetArrow = true; o.arrowFor = o.target[0]; o.dim = true;
+      o.targetShift = !!F.spec.shift;
+      if (!F.paged) { F.paged = true; kb.showFor(F.spec.code, F.spec.shift); }   // 开始闪烁提示时再确保一次在目标页(孩子可能翻走了)
     } else if (G.idle && G.idle.code && G.idle.until > G.t) o.guide = G.idle.code;
     return o;
   };
@@ -608,6 +621,7 @@
     } else {
       Id.code = 'Key' + String.fromCharCode(65 + Math.floor(Math.random() * 26));
       Id.until = G.t + CFG.IDLE.BLINK;
+      kb.showFor(Id.code, false);
       snd.say(KG.t('say.try'), { lang: KG.i18n.lang(), priority: 'idle' });
       fx.subtitle(KG.t('idle.try'), '#FFF3B0');
     }
