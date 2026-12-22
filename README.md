@@ -113,3 +113,9 @@ docs/               需求、设计和裁决文档
 - [`docs/01-requirements.md`](docs/01-requirements.md):规则、按键表、数值、边界情况和验收清单
 - [`docs/02-ui-ux.md`](docs/02-ui-ux.md):主题、配色、布局、动效和音效规格
 - [`docs/03-decisions.md`](docs/03-decisions.md):设计分歧的裁决和模块接口约定
+
+## 许可
+
+代码和文档以 [MIT 许可](LICENSE) 发布。
+
+`js/voice-data.js` 里的语音片段由微软 Edge 朗读服务合成,不在 MIT 许可的授权范围内,使用条件见上文"重新生成语音"一节。
