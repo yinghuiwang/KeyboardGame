@@ -126,6 +126,7 @@ canvas.jelly, canvas.dudu { display: block; pointer-events: none; }
 #hearts .heart.empty path { fill: none; stroke: #7A80C0; }
 #hearts .heart.full path { fill: #FF5C6C; stroke: #fff; }
 #hearts .heart.split { position: relative; }
+#hearts .heart.split path { fill: #FF5C6C; stroke: #fff; }
 #hearts .heart.split .hh { position: absolute; left: 0; top: 0; }
 #hearts .heart.split .hh.l { clip-path: inset(-8px 50% -8px -8px); animation: hsplitl .42s ease-in forwards; }
 #hearts .heart.split .hh.r { clip-path: inset(-8px -8px -8px 50%); animation: hsplitr .42s ease-in forwards; }

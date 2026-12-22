@@ -100,7 +100,7 @@
     var code = e.code, key = (KG.KEYS || {})[code];
     if (key && key.special === 'capsLock') {
       // macOS:开启只发 keydown、关闭只发 keyup,所以 keyup 也当一次按下;其他平台 keydown 已处理过
-      if (I.isMacPlatform && !(e.metaKey || e.ctrlKey || e.altKey) && U.now() - capsAt > 0.12) capsPress(key);   // 紧跟 keydown 的 keyup 是同一次按键(外接键盘),不重复算
+      if (I.isMacPlatform && !(e.metaKey || e.ctrlKey || e.altKey) && U.now() - capsAt > 0.4) capsPress(key);   // 紧跟 keydown 的 keyup 是同一次按键(外接键盘),不重复算
       return;
     }
     delete down[code];
