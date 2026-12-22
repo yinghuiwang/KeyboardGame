@@ -25,7 +25,8 @@
         volume: 70, muted: false, speech: true,
         lang: browserLang(), langSet: false,   // 界面和朗读共用;用户没明确选过(langSet 为 false)时跟随浏览器语言
         findPool: 'letters', findHintDelay: 0, restMinutes: 15, kbStyle: 'auto',
-        music: true, musicVolume: 30, reduceMotion: 'auto'
+        music: true, musicVolume: 30, reduceMotion: 'auto',
+        powerups: true                         // 道具(礼物泡泡)开关;旧存档没有这个字段时按开
       },
       lastMode: 'baby',
       lastDiff: 'baby',          // 上次玩的四档难度(找一找据此选物理档)
@@ -60,7 +61,7 @@
     var ds = d.settings;
     ds.volume = Math.round(num(s.volume, 70, 0, 100) / 10) * 10;
     ds.musicVolume = Math.round(num(s.musicVolume, 30, 0, 100) / 10) * 10;
-    ['muted', 'speech', 'music'].forEach(function (k) { if (typeof s[k] === 'boolean') ds[k] = s[k]; });
+    ['muted', 'speech', 'music', 'powerups'].forEach(function (k) { if (typeof s[k] === 'boolean') ds[k] = s[k]; });
     Object.keys(ENUMS).forEach(function (k) { if (ENUMS[k].indexOf(s[k]) >= 0) ds[k] = s[k]; });
     // 语言:只有用户明确切换过(langSet)才沿用存档;旧存档里的 lang 可能只是当时的默认值,按浏览器语言重新判定
     if (s.langSet === true && (s.lang === 'en' || s.lang === 'zh')) { ds.lang = s.lang; ds.langSet = true; }

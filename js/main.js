@@ -17,14 +17,13 @@
     playAccum: 0, restT: 0, awayAt: 0, pendingMode: null, summary: null, fps: 60
   };
 
-  app.unlock = function () {
-    if (!app.unlocked) {
-      app.unlocked = true;
-      audio(function (a) { a.init(); a.music.start(); });
-      return;
-    }
-    // 首个手势可能不算用户激活(如 Command):只要还没在运行,每次手势都再试一次
-    audio(function (a) { if (a.state && a.state() !== 'running' && app.state !== 'paused' && !document.hidden) a.init(); });
+  /* 每一次用户手势都调(键盘 keydown;鼠标 pointerdown;触摸 touchend / pointerup / click——iOS 上触摸的按下不算用户激活)。
+   * "解锁了没有"以 AudioContext 是否 running 为准,由音频模块自己判断;这里不设一次性的标记,也不看游戏状态。 */
+  app.unlock = function (evType) {
+    audio(function (a) {
+      if (a.unlock) a.unlock(evType || 'gesture'); else a.init();
+      if (!app.unlocked) { app.unlocked = true; a.music.start(); }
+    });
   };
   app.applySettings = function () {
     var s = KG.store.data.settings;
@@ -110,7 +109,7 @@
     snd.hush();
     inp.clearKeys();
     app.go('paused');
-    audio(function (a) { a.suspend(); });
+    audio(function (a) { a.suspend(reason === 'blur'); });        // 窗口失焦:硬挂起(彻底没声);其余暂停只压低音乐
   };
   app.resume = function () {
     if (app.state !== 'paused' || tooSmall() || view.portrait) return;
@@ -163,7 +162,7 @@
     inp.clearKeys(); inp.breakTrail();
     if (!app.awayAt) app.awayAt = Date.now();
     if (app.state === 'playing' || app.state === 'ready') app.pause('blur');
-    else { snd.hush(); audio(function (a) { a.suspend(); }); }
+    else { snd.hush(); audio(function (a) { a.suspend(true); }); }
   }
   function back() {
     app.focusAt = U.now();
@@ -351,15 +350,36 @@
       if (app.restT <= 0) app.restDone();
     }
   }
+  var dbgTxt = null, dbgRes = null;
   function debugPanel() {
-    if (!dbgEl) { dbgEl = document.getElementById('debug'); dbgEl.style.display = 'block'; }
+    if (!dbgEl) {
+      dbgEl = document.getElementById('debug'); dbgEl.style.display = 'block';
+      dbgEl.innerHTML = '<div id="dbgTxt"></div><button id="dbgBeep" type="button">🔊 Test sound</button> <span id="dbgRes"></span>';
+      dbgTxt = document.getElementById('dbgTxt'); dbgRes = document.getElementById('dbgRes');
+      document.getElementById('dbgBeep').addEventListener('click', function () {      // 在点击手势里:完整解锁 + 0.5 秒蜂鸣
+        dbgRes.textContent = '…';
+        audio(function (a) { a.testBeep(function (m) { dbgRes.textContent = m; }); });
+      }, false);
+    }
     var c = G.counts(), q = '-';
     try { if (window.speechSynthesis) q = (speechSynthesis.speaking ? 1 : 0) + (speechSynthesis.pending ? 1 : 0); } catch (e) { q = '-'; }
-    dbgEl.textContent = 'fps ' + app.fps + '  state ' + app.state + (G.mode ? '/' + G.mode : '') +
+    var txt = 'fps ' + app.fps + '  state ' + app.state + (G.mode ? '/' + G.mode : '') +
       '\n整字 ' + c.chars + '  碎片 ' + c.frags + '  嘭嘭球 ' + c.bombs + '  粒子 ' + fx.count() +
       '\n刀速 ' + Math.round(G.knifeSpeed || 0) + ' lu/s  s=' + view.s.toFixed(3) + '  dpr=' + view.dpr +
       '\n连击 ' + G.combo + '  连击计时 ' + Math.max(0, G.comboT).toFixed(2) + 's  朗读队列 ' + q +
       '\nt=' + G.t.toFixed(1) + '  分 ' + G.score + '  心 ' + G.hearts + '  保护 ' + Math.max(0, G.grace).toFixed(1) + '  累计 ' + Math.round(app.playAccum) + 's';
+    audio(function (a) {
+      if (!a.diag) return;
+      var d = a.diag();
+      txt += '\n— audio —' +
+        '\nctx ' + d.ctx + '  ' + d.sampleRate + 'Hz  t=' + d.time + '  log ' + (d.stateLog || '-') +
+        '\nhard ' + (d.hardSuspended ? 1 : 0) + '  soft ' + (d.softSuspended ? 1 : 0) + '  needUnlock ' + (d.needUnlock ? 1 : 0) + '  muted ' + (d.muted ? 1 : 0) + '  vol ' + d.master + '  music ' + d.music +
+        '\nsfx ' + (d.lastSfx || '-') + ' ' + (d.lastSfxOk === null ? '' : (d.lastSfxOk ? 'ok' : 'REJECT ' + d.lastSfxWhy)) + '  speech ' + d.lastSpeech + '  clips ' + d.clips.ok + '/' + d.clips.bad +
+        '\nsilent<audio> ' + d.silentAudio + (d.silentErr ? ' (' + d.silentErr + ')' : '') + '  session ' + d.audioSession + '  ios ' + (d.ios ? 1 : 0) + '  standalone ' + (d.standalone ? 1 : 0) +
+        '\nhidden ' + (d.hidden ? 1 : 0) + '  focus ' + (d.hasFocus ? 1 : 0) + '  unlock ×' + d.unlockTries + ' ' + d.lastUnlockEv + '  primed ' + d.primed +
+        '\n' + d.os;
+    });
+    dbgTxt.textContent = txt;
   }
 
   /* ================= 自动化测试接口 ================= */
@@ -383,6 +403,14 @@
         find: G.find ? { index: G.find.idx, target: G.find.spec ? G.find.spec.id : null, code: G.find.spec ? G.find.spec.code : null, phase: G.find.phase, stars: G.find.stars } : null,
         diff: G.diff, autoThrows: G.autoCount || 0,
         litKeys: kb.litCodes(),
+        power: (function () {
+          var P = G.pw || {}, b = P.bubble, R = CFG.POWER.BUBBLE.R;
+          return {
+            bubble: b ? { kind: b.kind, x: view.ox + b.x * view.s, y: view.oy + b.y * view.s, r: R * view.s, t: b.t, a: b.a } : null,
+            active: P.act ? { slow: P.act.slow, big: P.act.big, double: P.act.double, shield: P.act.shield } : {},
+            got: P.got || 0, streak: P.streak || 0, lastDrop: P.lastDrop, rain: !!P.rain
+          };
+        })(),
         input: inp.mode, compact: kb.compact, page: kb.page, sticky: kb.sticky, portrait: view.portrait, strokes: inp.strokes().filter(function (S) { return S.trail.length > 0; }).length
       };
     },
@@ -407,6 +435,7 @@
     window.addEventListener('resize', onResize, false);
     window.addEventListener('blur', away, false);
     window.addEventListener('focus', back, false);
+    window.addEventListener('pageshow', function (e) { if (e && e.persisted) back(); }, false);      // 从往返缓存回来
     document.addEventListener('visibilitychange', function () { if (document.hidden) away(); else back(); wakeSync(); }, false);
     window.addEventListener('orientationchange', function () { onResize(); setTimeout(onResize, 300); }, false);   // iOS 转屏后尺寸稍晚才稳定
     try { if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize, false); } catch (e0) { /* ignore */ }

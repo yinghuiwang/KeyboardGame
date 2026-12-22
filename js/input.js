@@ -75,7 +75,7 @@
   function onKeyDown(e) {
     var app = KG.app, st = app.state, code = e.code;
     if (st === 'boot') {
-      app.unlock();
+      if (!e.virtual) app.unlock('keydown');
       if (!(e.metaKey || e.ctrlKey || e.altKey)) {
         if (MENU_BLOCK[code]) e.preventDefault();
         down[code] = true;
@@ -83,7 +83,7 @@
       }
       return;
     }
-    app.unlock();
+    if (!e.virtual) app.unlock('keydown');          // 虚拟键来自触摸的按下,不算用户激活:触摸在抬起时解锁
     if (!e.virtual) {
       setMode('desk');
       if (kb.sticky) { kb.sticky = false; kb.shiftHeld = !!e.shiftKey; }     // 用上实体键盘:屏幕上的一次性上档作废
@@ -251,7 +251,7 @@
   }
   function onPointerDown(e) {
     var app = KG.app;
-    app.unlock();
+    if (isMouse(e)) app.unlock('pointerdown');      // 触摸的按下在 iOS 上不算用户激活:手指在 touchend / pointerup / click 里解锁
     setMode(isMouse(e) ? 'desk' : 'touch');
     if (app.state === 'boot') {
       app.bootDone();
@@ -289,7 +289,7 @@
     window.addEventListener('pointercancel', onPointerEnd, false);
     /* iOS:音频要在"手指抬起"这类手势里解锁才稳,按下、抬起、点击都试一次 */
     ['pointerup', 'touchend', 'click'].forEach(function (n) {
-      window.addEventListener(n, function () { KG.app.unlock(); }, { passive: true });
+      window.addEventListener(n, function () { KG.app.unlock(n); }, { passive: true });
     });
     function mouseGone(e) { if (!e || isMouse(e)) breakMouse(); }
     document.documentElement.addEventListener('pointerleave', mouseGone, false);

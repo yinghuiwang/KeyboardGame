@@ -60,7 +60,22 @@ The interface and the voice are available in English and Simplified Chinese. The
 - **Crits** (shown as "Super!"): slicing three different characters in one swipe, or a fast swipe through a whole character, doubles the score.
 - **Misses**: a whole character that falls without a single cut costs one heart; falling pieces cost nothing.
 - **Boomballs**: sleepy spiky balls mixed in with the characters. They cannot be sliced, and touching one costs a heart. They only puff a little smoke, with no fire and no screen flash.
+- **Power-ups**: combos and streaks of clean slices randomly release a glowing gift bubble; swipe through it to use it. A missed bubble just floats away.
 - **Word bubbles**: the first slice of a letter pops up a bubble such as A → 🍎 Apple.
+
+### Power-ups
+
+| Power-up | Effect |
+|---|---|
+| ⏳ Slow Motion | Everything moves at half speed for 6 seconds |
+| 🔍 Big Jellies | Newly launched characters are larger for 8 seconds |
+| ⭐ Double Stars | Double score for 8 seconds |
+| 🛡️ Shield | Misses and Boomballs cost no hearts for 8 seconds |
+| ❤️ Extra Heart | Restores one heart, or gives bonus points when hearts are full |
+| 🌈 Jelly Rain | Launches six letters in a row; missing them costs nothing |
+| 🎆 Fireworks | Slices every whole character on screen at once |
+
+Baby and Auto only get Slow Motion, Big Jellies, Jelly Rain and Fireworks; Find It has no power-ups. Power-ups can be turned off in the parent settings.
 
 ## Modes
 
@@ -134,7 +149,7 @@ Difficulty, speed, scoring, auto-launch frequency and the like all live in `js/c
 
 ### Debugging
 
-Append `?debug=1` to the URL to show frame rate, object count and swipe speed. In the console, `KG.test.start('easy')` starts a round directly (`baby`, `easy`, `normal`, `hard`, `find` or `auto`), and `KG.test.state()` returns the current state.
+Append `?debug=1` to the URL to show frame rate, object count, swipe speed and the audio state, plus a "Test sound" button for diagnosing silent devices. In the console, `KG.test.start('easy')` starts a round directly (`baby`, `easy`, `normal`, `hard`, `find` or `auto`), and `KG.test.state()` returns the current state.
 
 ### Regenerating the voice clips
 

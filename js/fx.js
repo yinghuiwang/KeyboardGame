@@ -106,6 +106,35 @@
     floats.push({ kind: 'score', x: x, y: y - 20, text: '+' + n, size: n <= 1 ? 20 : Math.min(22 + n, 40), color: col.light, a0: n <= 1 ? 0.7 : 1, age: 0, dur: 0.65 });
     if (floats.length > 40) floats.shift();
   };
+  /* 道具名飘字:避开联想词气泡(气泡优先)、连击文字和暴击大字 */
+  var ITEM_DUR = 1.3;
+  function itemRect(f) { return { x0: f.x - f.w / 2 - 8, y0: f.y - 70, x1: f.x + f.w / 2 + 8, y1: f.y + 30 }; }
+  fx.itemText = function (x, y, icon, name, color) {
+    mctx.font = SP.uiFont(40);
+    var w = mctx.measureText(name).width + 62, f = { kind: 'item', icon: icon, text: name, color: color, age: 0, dur: ITEM_DUR, w: w, x: x, y: y };
+    var obs = bubbleRects();
+    obs.push({ x0: 640 - 190, y0: fx.comboY - 48, x1: 640 + 190, y1: fx.comboY + 56 });
+    if (crit) obs.push({ x0: crit.x - CRIT_W / 2, y0: crit.y - 80, x1: crit.x + CRIT_W / 2, y1: crit.y + 115 });
+    var bar = pwBarRect(); if (bar) obs.push(bar);
+    var cands = [[0, -70], [0, 90], [-220, -20], [220, -20], [-220, 90], [220, 90], [0, 170], [-380, 40], [380, 40]], best = 1e18, pos = null;
+    for (var i = 0; i < cands.length; i++) {
+      f.x = U.clamp(x + cands[i][0], 16 + w / 2, CFG.W - 16 - w / 2); f.y = U.clamp(y + cands[i][1], 130, 440);
+      var ov = overlapSum(itemRect(f), obs) + i;               // 靠前的候选优先
+      if (ov < best) { best = ov; pos = [f.x, f.y]; }
+    }
+    if (best >= cands.length) {                                // 候选位置全被占:整片扫一遍,找不重叠且离泡泡最近的
+      var gx, gy, bc = 1e18;
+      for (gy = 130; gy <= 440; gy += 31) for (gx = 16 + w / 2; gx <= CFG.W - 16 - w / 2; gx += 44) {
+        f.x = gx; f.y = gy;
+        var c = overlapSum(itemRect(f), obs) * 1000 + Math.abs(gx - x) + Math.abs(gy - y) * 1.3;
+        if (c < bc) { bc = c; pos = [gx, gy]; }
+      }
+    }
+    f.x = pos[0]; f.y = pos[1];
+    for (i = floats.length - 1; i >= 0; i--) if (floats[i].kind === 'item') floats.splice(i, 1);
+    floats.push(f);
+  };
+  fx.debugItemText = function () { for (var i = 0; i < floats.length; i++) if (floats[i].kind === 'item') return itemRect(floats[i]); return null; };
   fx.flash = function (x0, y0, x1, y1, col) {
     var dx = x1 - x0, dy = y1 - y0, l = Math.sqrt(dx * dx + dy * dy) || 1;
     dx /= l; dy /= l;
@@ -128,8 +157,10 @@
     var red = KG.reduced();
     // 大字避开正在显示的联想词气泡
     var cands = [[640, 300], [640, 360], [400, 300], [880, 300], [400, 360], [880, 360], [330, 250], [950, 250]], pos = cands[0], best = 1e18;
+    var critObs = bubbleRects();
+    for (var fi = 0; fi < floats.length; fi++) if (floats[fi].kind === 'item') critObs.push(itemRect(floats[fi]));    // 也让开道具名飘字
     for (var ci = 0; ci < cands.length; ci++) {
-      var ov = overlapSum({ x0: cands[ci][0] - CRIT_W / 2, y0: cands[ci][1] - 80, x1: cands[ci][0] + CRIT_W / 2, y1: cands[ci][1] + 115 }, bubbleRects());
+      var ov = overlapSum({ x0: cands[ci][0] - CRIT_W / 2, y0: cands[ci][1] - 80, x1: cands[ci][0] + CRIT_W / 2, y1: cands[ci][1] + 115 }, critObs);
       if (ov < best) { best = ov; pos = cands[ci]; }
       if (ov === 0) break;
     }
@@ -174,11 +205,21 @@
     }
     return sum;
   }
+  /* 右上角"生效中的道具"图标条占的区域(舞台坐标);没有生效的道具时返回 null */
+  function pwBarRect() {
+    var n = KG.game && KG.game.pwActive ? KG.game.pwActive().length : 0;
+    if (!n) return null;
+    var k = (KG.ui && KG.ui.btnK) || 1, top = 16 + 64 * k + 12;
+    return { x0: CFG.W - 24 - (n * 70 - 10) * k - 8, y0: top - 6, x1: CFG.W, y1: top + 60 * k + 8 };
+  }
+  fx.debugPwBar = pwBarRect;
   function placeBubble(b, x, y) {
     var obs = bubbleRects();
+    var bar = pwBarRect(); if (bar) obs.push(bar);
     obs.push({ x0: 640 - 190, y0: fx.comboY - 48, x1: 640 + 190, y1: fx.comboY + 56 });       // "连击 ×N"的固定区域
     obs.push({ x0: 0, y0: 84, x1: 276, y1: 168 });                                             // 左上"新发现"提示条的位置
     if (crit) obs.push({ x0: crit.x - CRIT_W / 2, y0: crit.y - 80, x1: crit.x + CRIT_W / 2, y1: crit.y + 115 });
+    for (var fi = 0; fi < floats.length; fi++) if (floats[fi].kind === 'item') obs.push(itemRect(floats[fi]));   // 正在显示的道具名
     var xMin = 16 + b.w / 2, xMax = CFG.W - 16 - b.w / 2, yMin = 90 + b.h / 2 + DRIFT, yMax = 460 - b.h / 2;
     var wx = U.clamp(x, xMin, xMax), wy = U.clamp(y - 80, yMin, yMax);
     var best = null, bestCost = 1e18;
@@ -381,6 +422,17 @@
         ctx.globalAlpha = f.a0 * (1 - t);
         ctx.font = SP.font(f.size, 'num');
         strokeFill(ctx, f.text, f.x, f.y - 44 * U.ease.outCubic(t), f.color, C.ink, 4);
+      } else if (f.kind === 'item') {
+        var si = red ? 1 : (f.age < 0.16 ? 0.5 + 0.6 * (f.age / 0.16) : (f.age < 0.26 ? 1.1 - 0.1 * (f.age - 0.16) / 0.1 : 1));
+        ctx.globalAlpha = f.age > f.dur - 0.3 ? Math.max(0, (f.dur - f.age) / 0.3) : Math.min(1, f.age / 0.08);
+        ctx.translate(f.x, f.y - 26 * U.ease.outCubic(t)); ctx.scale(si, si);
+        ctx.font = SP.uiFont(40);
+        var tw = ctx.measureText(f.text).width;
+        ctx.textAlign = 'left';
+        ctx.font = '40px ' + SP.EMOJI; ctx.fillStyle = '#000'; ctx.fillText(f.icon, -(tw + 54) / 2, 2);
+        ctx.font = SP.uiFont(40);
+        strokeFill(ctx, f.text, -(tw + 54) / 2 + 54, 0, f.color, C.ink, 9);
+        ctx.textAlign = 'center';
       } else {
         var sc = f.age < 0.13 ? 0.4 + 0.7 * (f.age / 0.13) : (f.age < 0.22 ? 1.1 - 0.1 * (f.age - 0.13) / 0.09 : 1);
         ctx.globalAlpha = f.age > 0.52 ? Math.max(0, 1 - (f.age - 0.52) / 0.2) : 1;

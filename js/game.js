@@ -1,5 +1,5 @@
 /* game.js —— 玩法引擎:抛出与物理、真实切分(凸多边形 + 共享贴图)、碎片/粉末、计分、连击、暴击、
- * 遗漏与爱心、嘭嘭球、自动抛出、一局的开始与结束、找一找、空闲引导。全部在 lu 空间里计算。 */
+ * 遗漏与爱心、嘭嘭球、自动抛出、道具(礼物泡泡)、一局的开始与结束、找一找、空闲引导。全部在 lu 空间里计算。 */
 (function () {
   'use strict';
   var KG = window.KG = window.KG || {};
@@ -55,6 +55,7 @@
     G.autoRecent = []; G.autoCount = 0; G.autoLog = [];
     G.idle = { t: 0, n: 0, until: -1, code: null };
     G.timeUpDone = false;
+    pwReset();
     G.running = true;
     fx.reset(); kb.clear();
     fx.comboY = mode === 'find' ? 215 : 150;
@@ -64,11 +65,11 @@
 
   G.hideScore = function () { return G.mode === 'baby' || G.mode === 'auto'; };
   G.counts = function () {
-    var c = { chars: 0, frags: 0, bombs: 0 };
+    var c = { chars: 0, frags: 0, bombs: 0, free: 0 };      // free:果冻雨的安全字符,不占同屏名额
     for (var i = 0; i < G.objs.length; i++) {
       var q = G.objs[i], t = q.type;
       if (q.dead) continue;
-      if (t === 'char') { if (!q.safe) c.chars++; } else if (t === 'fragment') { if (q.dying === undefined) c.frags++; } else c.bombs++;
+      if (t === 'char') { if (q.free) c.free++; else if (!q.safe) c.chars++; } else if (t === 'fragment') { if (q.dying === undefined) c.frags++; } else c.bombs++;
     }
     return c;
   };
@@ -92,7 +93,9 @@
 
   function launch(spec, D, opt) {
     opt = opt || {};
-    var S = D.CHAR_SIZE, tex = SP.get(spec, S);
+    var S = D.CHAR_SIZE;
+    if (pwOn('big')) S = Math.round(S * CFG.POWER.ITEMS.big.k);                // 变大大:新抛出的整字符放大(发射边距按放大后的贴图算)
+    var tex = SP.get(spec, S);
     if (opt.auto) kb.showFor(spec.code, spec.shift);       // 紧凑键盘:自动抛出的先翻到它所在的那一页
     var place = kb.place(spec);                                              // 发射点和键位:紧凑键盘下另算
     var x0 = place.launch.x, y0 = place.launch.y;
@@ -104,7 +107,7 @@
       id: id, type: 'char', spec: spec, tex: tex, S: S, x: x0, y: y0, vx: f.vx, vy: f.vy, g: f.g, yExit: f.yExit,
       ang: 0, av: 0, swingA: D.SWING * DEG, swingPh: U.rand(0, Math.PI * 2),
       poly: poly, cx: 0, cy: 0, area: U.polyArea(poly), R: Math.max(tex.w, tex.h) * 0.75,
-      hitR: tex.baseR * D.HIT_SCALE, guard: 0, age: 0, root: { id: id, cuts: 0 }, alpha: 1, safe: false,
+      hitR: tex.baseR * D.HIT_SCALE, guard: 0, age: 0, root: { id: id, cuts: 0 }, alpha: 1, safe: false, free: !!opt.free,
       wobT: 0, wobAmp: 0.04, wobTau: 0.6, minPiece: D.MIN_PIECE, cutPop: D.CUT_POP, guardTime: D.PIECE_GUARD,
       findTarget: !!opt.findTarget, findIdx: (opt.findTarget && G.find) ? G.find.idx : -1, bake: null, xFix: xs - x0
     };
@@ -120,13 +123,13 @@
     var sp = I.speech(spec);
     var so = { lang: sp.lang, priority: 'char' };
     if (opt.auto && G.D.AUTO && G.D.AUTO.SPEAK_IDLE_ONLY) so.onlyIfIdle = true;
-    snd.say(sp.text, so);
+    if (!opt.quiet) snd.say(sp.text, so);
     fx.subtitle(I.caption(spec), spec.color.main);
-    if (opt.auto && place.rect) {
+    if ((opt.auto || opt.free) && place.rect) {
       kb.flash(spec.code, 'auto', opt.flash || 0.3);
       if (spec.shift && !kb.compact) kb.flash('ShiftLeft', 'auto', opt.flash || 0.3);       // 上档符号:同时点亮 Shift
     }
-    maybeBomb(x0, D);
+    if (!opt.free) maybeBomb(x0, D);
     return o;
   }
 
@@ -193,6 +196,7 @@
   function processSegments() {
     var segs = G.segs;
     G.segs = [];
+    pwHit(segs);                             // 礼物泡泡:划过即戳破(不看刀速)
     if (G.ending && G.ending.kind !== 'time' && G.ending.kind !== 'find') return;
     for (var s = 0; s < segs.length; s++) {
       var seg = segs[s];
@@ -314,15 +318,15 @@
       else if (cool) { crit = true; showFx = true; bonus = prior; G.multiUntil = now + win; }
     }
     if (showFx) G.lastCrit = now;
-    var pts;
+    var pts, dbl = pwOn('double') ? CFG.POWER.ITEMS.double.k : 1;            // 双倍星:与连击、暴击倍率相乘;保底刀不翻倍
     if (powder || n > S.BASE.length) pts = S.FLOOR;
-    else pts = Math.round(S.BASE[n - 1] * comboMult(G.combo) * (crit ? S.CRIT_MULT : 1));
+    else pts = Math.round(S.BASE[n - 1] * comboMult(G.combo) * (crit ? S.CRIT_MULT : 1)) * dbl;
     log.push({ t: now, root: root.id, pts: pts });
     var extra = bonus;
     if (whole) {
       G.sliced++;
       var id = spec.id;
-      if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += S.NEW_CHAR; }
+      if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += S.NEW_CHAR * dbl; }
       if (I.byId(id) && !/^F\d+$/.test(id)) {
         var cdx = KG.store.data.codex, was = cdx[id] || 0;
         cdx[id] = was + 1;
@@ -343,6 +347,7 @@
     if (showFx) { fx.crit(mx, my); snd.sfx('crit'); }
     fx.comboSet(G.combo);
     if (whole && o.findTarget && G.find && o.findIdx === G.find.idx && (G.find.phase === 'flying' || G.find.phase === 'ask')) findComplete(mx, my);
+    pwAfterCut(whole);
   }
 
   /* ================= 爱心、遗漏、嘭嘭球 ================= */
@@ -359,6 +364,8 @@
     o.burst = 0;
     snd.sfx('bomb', { pan: pan(o.x) });
     if (G.ending) return;                         // 时间到之后的等待期:只冒烟,不扣心、不结束
+    G.pw.streak = 0;                              // 碰了嘭嘭球:连续切中清零
+    if (pwOn('shield')) return;                   // 保护罩:照常"噗"掉,不扣心、不结束、不吹走别的
     if (G.D.BOMB_ENDS) {
       G.combo = 0; fx.comboSet(0);
       G.ending = { kind: 'bomb', t: 0 }; snd.hush();
@@ -382,9 +389,11 @@
   function onCharExit(o) {
     fx.missDust(U.clamp(o.x, 10, CFG.W - 10));
     if (o.findTarget && G.find) { if (o.findIdx === G.find.idx) findDrop(); return; }
-    if (o.safe || !G.D.MISS || G.ending) return;
+    if (o.safe || o.free || !G.D.MISS || G.ending) return;      // 果冻雨的字符落出不算遗漏
     G.misses++;
+    G.pw.streak = 0;
     snd.sfx('miss', { pan: pan(o.x) });
+    if (pwOn('shield')) return;                   // 保护罩:遗漏不扣心
     if (G.grace <= 0) { loseHeart(); G.grace = G.D.MISS_GRACE; }
   }
 
@@ -632,6 +641,7 @@
     if (!G.running) return;
     G.running = false;
     var d = KG.store.data, record = false;
+    pwClear();                                    // 一局结束:道具全部清空
     if (G.mode === 'find') {
       if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; record = true; }
     } else if (G.mode !== 'baby' && G.mode !== 'auto') {
@@ -643,7 +653,8 @@
       mode: G.mode, kind: kind,
       score: G.score, maxCombo: G.maxCombo, sliced: G.sliced, misses: G.misses,
       newItems: G.newItems.slice(), seenList: G.seenList.slice(), record: record,
-      stars: G.find ? G.find.stars : 0, findResults: G.find ? G.find.results.slice() : []
+      stars: G.find ? G.find.stars : 0, findResults: G.find ? G.find.results.slice() : [],
+      powerups: G.pw.got
     });
   }
 
@@ -717,12 +728,13 @@
     if (G.grace > 0) G.grace -= dt;
     if (G.combo > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.combo = 0; fx.comboSet(0); } }
     processSegments();                      // 先结算本帧切割
-    physics(dt, false);                     // 再判遗漏
+    physics(pwOn('slow') ? dt * CFG.POWER.ITEMS.slow.k : dt, false);          // 再判遗漏(慢慢来:只把物理的时间步长减半)
     evict(); sweep();
     updateAuto(dt);
     updateIdle(dt);
     updateAutoMode(dt);
     updateBabyAuto(dt);
+    pwUpdate(dt);
     if (G.find && G.running) updateFind(dt);
     fx.update(dt, G.D.GRAVITY);
     if (!G.running) return;
@@ -735,7 +747,8 @@
       var E = G.ending;
       E.t += dt;
       if (E.kind === 'time') {
-        if (G.counts().chars === 0 || E.t >= CFG.ROUND_END_WAIT) finish('done');
+        var cc = G.counts();
+        if (cc.chars + cc.free === 0 || E.t >= CFG.ROUND_END_WAIT) finish('done');
       } else if (E.kind === 'hearts' || E.kind === 'bomb') {
         if (E.t >= CFG.HEARTS_FADE) { G.objs.length = 0; finish('over'); }
       }
@@ -790,6 +803,232 @@
       }
       ctx.restore();
     }
+    pwDraw(ctx, now, fade);
+  };
+
+  /* ================= 道具(礼物泡泡) =================
+   * 掉落:连击每到 5 的倍数、连续切中每满 6 个整字符各判定一次;冷却、同屏上限、开局保护见 CFG.POWER。
+   * 泡泡不在 G.objs 里:不占名额、不参与连击、不受嘭嘭球影响;飘走没有任何惩罚。 */
+  var PW = CFG.POWER;
+  function pwReset() {
+    G.pw = {
+      bubble: null, lastDrop: -99, lastKind: null, streak: 0, got: 0, tint: 0,
+      act: { slow: 0, big: 0, double: 0, shield: 0 },        // 持续类道具的剩余秒数
+      rain: null,                                             // 果冻雨:{ list, i, t }
+      log: [], rolls: []                                      // 调试与自动化测试用
+    };
+  }
+  function pwClear() { if (!G.pw) return; G.pw.bubble = null; G.pw.rain = null; G.pw.act = { slow: 0, big: 0, double: 0, shield: 0 }; }
+  function pwOn(kind) { return !!G.pw && G.pw.act[kind] > 0; }
+  function pwEnabled() { return G.mode !== 'find' && KG.store.data.settings.powerups !== false; }
+  function pwKinds() { return (G.mode === 'baby' || G.mode === 'auto') ? PW.PLAIN : PW.ORDER; }
+  function pwNote(list, e) { list.push(e); if (list.length > 300) list.shift(); }
+  pwReset();
+
+  /* 一刀之后:看连击里程碑和连续切中 */
+  function pwAfterCut(whole) {
+    var k = PW.DIFF_K[G.diff] === undefined ? 1 : PW.DIFF_K[G.diff];
+    if (whole) {
+      G.pw.streak++;
+      if (G.pw.streak % PW.STREAK_N === 0) pwRoll('streak', Math.min(1, PW.STREAK_P * k));
+    }
+    if (G.combo > 0 && G.combo % PW.COMBO_STEP === 0) {
+      var tier = G.combo / PW.COMBO_STEP;
+      pwRoll('combo', Math.min(1, PW.COMBO_P[Math.min(tier, PW.COMBO_P.length) - 1] * k));
+    }
+  }
+  function pwRoll(why, p) {
+    if (!pwEnabled() || !G.running || G.ending) return;
+    if (G.t < PW.SAFE_TIME || G.t - G.pw.lastDrop < PW.COOLDOWN) return;
+    if (G.pw.bubble && PW.MAX_ON_SCREEN <= 1) return;
+    var hit = Math.random() < p;
+    pwNote(G.pw.rolls, { t: G.t, why: why, p: p, hit: hit, combo: G.combo, streak: G.pw.streak });
+    if (hit) pwSpawn(pwPick(), why);
+  }
+  /* 带权重随机;同一种不连出两次;满心时爱心的权重降低 */
+  function pwPick() {
+    var kinds = pwKinds(), bag = [], sum = 0, i;
+    for (i = 0; i < kinds.length; i++) {
+      var id = kinds[i], it = PW.ITEMS[id], w = it.w;
+      if (id === G.pw.lastKind) continue;
+      if (id === 'heart' && G.hearts >= G.D.HEARTS && it.wFull !== undefined) w = it.wFull;
+      if (w > 0) { bag.push([id, w]); sum += w; }
+    }
+    var r = Math.random() * sum;
+    for (i = 0; i < bag.length; i++) { r -= bag[i][1]; if (r <= 0) return bag[i][0]; }
+    return bag.length ? bag[bag.length - 1][0] : kinds[0];
+  }
+  function pwSpawn(kind, why, x, y) {
+    var B = PW.BUBBLE;
+    var b = {
+      kind: kind, x0: x === undefined ? U.rand(B.X[0], B.X[1]) : x, yT: y === undefined ? U.rand(B.Y[0], B.Y[1]) : y,
+      y0: kb.top() - 6, t: 0, stay: G.diff === 'baby' ? B.STAY_BABY : B.STAY, ph: U.rand(0, 6.28), x: 0, y: 0, a: 0
+    };
+    pwPlace(b);
+    G.pw.bubble = b; G.pw.lastDrop = G.t; G.pw.lastKind = kind;
+    pwNote(G.pw.log, { t: G.t, ev: 'drop', kind: kind, why: why || 'force' });
+    snd.sfx('item', { pan: pan(b.x0) });
+    return b;
+  }
+  function pwPlace(b) {                              // 按存在时间算出位置和透明度
+    var B = PW.BUBBLE, t = b.t;
+    b.x = b.x0 + B.SWAY * Math.sin(Math.PI * 2 * t / B.SWAY_PERIOD + b.ph);
+    if (t < B.RISE) { b.y = b.y0 + (b.yT - b.y0) * U.ease.outCubic(t / B.RISE); b.a = Math.min(1, t / 0.3); }
+    else if (t < B.RISE + b.stay) { b.y = b.yT + B.BOB * Math.sin(Math.PI * 2 * (t - B.RISE) / B.BOB_PERIOD); b.a = 1; }
+    else { var u = Math.min(1, (t - B.RISE - b.stay) / B.LEAVE); b.y = b.yT - B.LEAVE_DY * U.ease.inQuad(u); b.a = 1 - u; }
+  }
+  function pwHit(segs) {
+    var b = G.pw.bubble;
+    if (!b || G.ending || !segs.length) return;
+    var r = PW.BUBBLE.R * PW.BUBBLE.HIT_K;
+    for (var i = 0; i < segs.length; i++) {
+      if (U.segHitsCircle(segs[i].x0, segs[i].y0, segs[i].x1, segs[i].y1, b.x, b.y, r)) { pwPop(b); return; }
+    }
+  }
+  function pwName(kind) { return KG.t('pw.' + kind); }
+  /* 道具名只用预先生成的朗读片段;没有片段就不读(不退回系统语音) */
+  function pwSay(kind) {
+    var lang = KG.i18n.lang(), text = pwName(kind), V = KG.VOICE;
+    var key = String(text).toLowerCase();
+    if (!V || !V[lang] || !Object.prototype.hasOwnProperty.call(V[lang], key)) return;
+    snd.say(text, { lang: lang, priority: 'task' });
+  }
+  function pwAddScore(n, x, y, col) {
+    if (pwOn('double')) n *= PW.ITEMS.double.k;
+    G.score += n;
+    if (!G.hideScore()) fx.score(x, y, n, col);
+  }
+  function pwPop(b) {
+    var it = PW.ITEMS[b.kind], col = { main: it.color, light: '#FFFFFF', dark: it.color };
+    G.pw.bubble = null; G.pw.got++;
+    pwNote(G.pw.log, { t: G.t, ev: 'pop', kind: b.kind });
+    snd.sfx('itemGet', { pan: pan(b.x) });
+    fx.stars(b.x, b.y, fx.n(18, 8), PW.DOT_COLORS, 160, 380, 5, 10, 0.5, 0.9, 0.5, 240);
+    if (it.dur) G.pw.act[b.kind] = it.dur;                      // 持续类:同类再得只刷新时长,不叠加(先生效,浮字好避开 HUD 图标条)
+    fx.itemText(b.x, b.y, it.icon, pwName(b.kind), it.color);
+    fx.subtitle(it.icon + ' ' + pwName(b.kind), it.color);
+    pwSay(b.kind);
+    if (it.dur) return;
+    if (b.kind === 'heart') {
+      if (G.D.HEARTS > 0 && G.hearts < G.D.HEARTS) { G.hearts++; snd.sfx('collect'); }
+      else pwAddScore(it.bonus, b.x, b.y, col);                 // 已满:改为加分
+    } else if (b.kind === 'rain') {
+      G.pw.rain = { list: pwRainList(it.count), i: 0, t: 0 };
+    } else if (b.kind === 'fireworks') pwFireworks(b, it, col);
+  }
+  /* 果冻雨的字母:紧凑键盘只取当前页上的(当前页没有字母就取这一页能抛的键),避免翻页 */
+  function pwRainList(n) {
+    var pool = [], i, onScreen = {};
+    for (i = 0; i < G.objs.length; i++) if (!G.objs[i].dead && G.objs[i].type === 'char') onScreen[G.objs[i].spec.id] = 1;
+    if (kb.compact) {
+      var es = kb.pageEntries(), any = [];
+      for (i = 0; i < es.length; i++) {
+        var e = es[i];
+        if (e.pageKey || !e.throws) continue;
+        var sp = I.spec(KG.KEYS[e.code], !!e.shiftE);
+        if (!sp || !sp.launch) continue;
+        any.push(sp);
+        if (sp.letter) pool.push(sp);
+      }
+      if (!pool.length) pool = any;
+    } else {
+      for (i = 0; i < 26; i++) { var s2 = I.byId(String.fromCharCode(65 + i)); if (s2 && s2.launch) pool.push(s2); }
+    }
+    var fresh = pool.filter(function (q) { return !onScreen[q.id]; });
+    if (fresh.length >= n) pool = fresh;
+    pool = pool.slice();
+    var out = [];
+    while (out.length < n && pool.length) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    return out;
+  }
+  function pwFireworks(b, it, col) {
+    var list = [], i;
+    for (i = 0; i < G.objs.length; i++) { var q = G.objs[i]; if (!q.dead && q.type === 'char' && !q.safe) list.push(q); }
+    if (!list.length) {                                          // 场上没有整字符:加分 + 一小团烟花
+      pwAddScore(it.bonus, b.x, b.y, col);
+      fx.stars(b.x, b.y - 30, fx.n(30, 10), PW.DOT_COLORS, 200, 460, 5, 11, 0.6, 1.0, 0.5, 240);
+      return;
+    }
+    for (i = 0; i < list.length; i++) {
+      var o = list[i], a = U.rand(0, Math.PI * 2), dx = Math.cos(a), dy = Math.sin(a), L = o.R + 20;
+      fx.stars(o.x, o.y, fx.n(10, 4), PW.DOT_COLORS, 160, 380, 5, 10, 0.5, 0.9, 0.5, 240);
+      cut(o, { x0: o.x - dx * L, y0: o.y - dy * L, x1: o.x + dx * L, y1: o.y + dy * L, speed: it.speed, dx: dx, dy: dy });   // 真实切分,按正常规则计分
+    }
+  }
+  function pwUpdate(dt) {
+    var S = G.pw, B = PW.BUBBLE, k;
+    for (k in S.act) if (S.act[k] > 0) { S.act[k] -= dt; if (S.act[k] <= 0) { S.act[k] = 0; pwNote(S.log, { t: G.t, ev: 'end', kind: k }); } }
+    S.tint += ((S.act.slow > 0 ? 1 : 0) - S.tint) * Math.min(1, dt * 4);     // 蓝色晕影缓缓进出,不闪
+    var b = S.bubble;
+    if (b) {
+      b.t += dt;
+      if (G.ending || b.t >= B.RISE + b.stay + B.LEAVE) { S.bubble = null; pwNote(S.log, { t: G.t, ev: 'gone', kind: b.kind }); }   // 飘走:没有任何惩罚
+      else pwPlace(b);
+    }
+    var R = S.rain;
+    if (R) {
+      if (G.ending) { S.rain = null; return; }
+      R.t -= dt;
+      if (R.t <= 0) {
+        if (R.i < R.list.length) { launch(R.list[R.i], G.D, { free: true, quiet: R.i > 0 }); R.i++; R.t = PW.ITEMS.rain.gap; }
+        if (R.i >= R.list.length) S.rain = null;
+      }
+    }
+  }
+  /* HUD 用:生效中的持续类道具 [{kind, icon, color, left, frac}] */
+  G.pwActive = function () {
+    var out = [];
+    if (!G.pw || !G.running) return out;
+    for (var i = 0; i < PW.ORDER.length; i++) {
+      var k = PW.ORDER[i], it = PW.ITEMS[k];
+      if (it.dur && G.pw.act[k] > 0) out.push({ kind: k, icon: it.icon, color: it.color, left: G.pw.act[k], frac: G.pw.act[k] / it.dur });
+    }
+    return out;
+  };
+  G.shielded = function () { return pwOn('shield') && G.running; };
+  function pwDraw(ctx, now, fade) {
+    var S = G.pw, b = S && S.bubble, B = PW.BUBBLE, red = KG.reduced(), i;
+    if (b && b.a > 0) {
+      var it = PW.ITEMS[b.kind], R = B.R;
+      var pulse = red ? 1 : 1 + 0.04 * Math.sin(now * Math.PI * 2 / 1.4);
+      var pop = b.t < 0.25 ? 0.5 + 0.5 * (red ? b.t / 0.25 : U.ease.outBack(b.t / 0.25)) : 1;
+      ctx.save();
+      ctx.globalAlpha = b.a * fade;
+      ctx.translate(b.x, b.y); ctx.scale(pulse * pop, pulse * pop);
+      var g = ctx.createRadialGradient(0, 0, R * 0.6, 0, 0, R * 1.7);          // 柔光
+      g.addColorStop(0, U.rgba ? U.rgba(it.color, 0.45) : it.color); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R * 1.7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);                       // 半透明泡泡
+      var g2 = ctx.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+      g2.addColorStop(0, 'rgba(255,255,255,0.55)'); g2.addColorStop(0.6, 'rgba(255,255,255,0.20)'); g2.addColorStop(1, 'rgba(255,255,255,0.34)');
+      ctx.fillStyle = g2; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+      ctx.font = Math.round(R * 1.05) + 'px ' + SP.EMOJI; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#000'; ctx.fillText(it.icon, 0, R * 0.06);
+      ctx.beginPath(); ctx.ellipse(-R * 0.42, -R * 0.5, R * 0.26, R * 0.13, -0.6, 0, Math.PI * 2);   // 高光
+      ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
+      var rot = red ? 0 : now * B.DOT_SPIN * DEG;                              // 外圈缓慢旋转的彩色光点
+      for (i = 0; i < B.DOTS; i++) {
+        var a = rot + i * Math.PI * 2 / B.DOTS;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * (R + 14), Math.sin(a) * (R + 14), B.DOT_R, 0, Math.PI * 2);
+        ctx.fillStyle = PW.DOT_COLORS[i % PW.DOT_COLORS.length]; ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (S && S.tint > 0.01) {                                                  // 慢慢来:很淡的蓝色边缘晕影(透明度 ≤ 0.2,缓进缓出)
+      var al = PW.SLOW_TINT * S.tint * fade, W = CFG.W, H = CFG.H, c0 = 'rgba(140,200,255,' + al.toFixed(3) + ')', c1 = 'rgba(140,200,255,0)', lg, E = 130;
+      lg = ctx.createLinearGradient(0, 0, 0, E); lg.addColorStop(0, c0); lg.addColorStop(1, c1); ctx.fillStyle = lg; ctx.fillRect(0, 0, W, E);
+      lg = ctx.createLinearGradient(0, H, 0, H - E); lg.addColorStop(0, c0); lg.addColorStop(1, c1); ctx.fillStyle = lg; ctx.fillRect(0, H - E, W, E);
+      lg = ctx.createLinearGradient(0, 0, E, 0); lg.addColorStop(0, c0); lg.addColorStop(1, c1); ctx.fillStyle = lg; ctx.fillRect(0, 0, E, H);
+      lg = ctx.createLinearGradient(W, 0, W - E, 0); lg.addColorStop(0, c0); lg.addColorStop(1, c1); ctx.fillStyle = lg; ctx.fillRect(W - E, 0, E, H);
+    }
+  }
+  /* 测试与调试用:强制掉落一个道具(可指定位置,直接进入停留阶段) */
+  G.pwForce = function (kind, x, y) {
+    if (!G.running || !PW.ITEMS[kind]) return null;
+    var b = pwSpawn(kind, 'force', x, y);
+    if (x !== undefined) { b.t = PW.BUBBLE.RISE; b.ph = 0; pwPlace(b); }
+    return b;
   };
 
   /* 测试与调试用:手动抛出 */

@@ -58,7 +58,7 @@
       '<div id="capsule"><span class="em">⭐</span><span id="capNum" class="num">0</span></div>',
       '<div id="timebar"><div id="timefill"></div><div id="timedot"></div></div>',
       '<div id="findCard"><div class="lbl"><span class="em">🔍</span> ' + T('hud.find') + '</div><div class="cap num"></div><div class="rbtn soft em" id="findSay">🔈</div><div class="stars"></div></div>',
-      '<div id="toast"></div>',
+      '<div id="toast"></div>', '<div id="pwBar"></div>',
       '<div class="rbtn" id="hudPause" style="left:1032px;top:16px">' + ICON.pause + '</div>',
       '<div class="rbtn js-mute" style="left:1112px;top:16px"></div>',
       '<div class="rbtn js-fs" style="left:1192px;top:16px"></div></div>');
@@ -109,11 +109,12 @@
       ['💡', 'set.findHint', seg('findHintDelay', [[0, 'set.findHint.0'], [4, 'set.findHint.4']])],
       ['🌙', 'set.reduce', seg('reduceMotion', [['auto', 'set.reduce.auto'], ['on', 'set.reduce.on'], ['off', 'set.reduce.off']])],
       ['⏰', 'set.rest', seg('restMinutes', [[10, 'set.rest.10'], [15, 'set.rest.15'], [20, 'set.rest.20'], [0, 'set.rest.0']])],
+      ['🎁', 'set.power', '<div class="toggle" data-key="powerups"><i></i></div><span class="hint" data-i18n="set.power.tx"></span>'],
       ['⌨️', 'set.kb', seg('kbStyle', [['auto', 'set.kb.auto'], ['mac', 'set.kb.mac'], ['win', 'set.kb.win']])],
       ['🗑', 'set.clear', '<div class="btn caution" id="btnClear"><span id="btnClearTxt" data-i18n="set.clearBtn"></span></div>']
     ];
     rows.forEach(function (r, i) {
-      h.push('<div class="row" style="top:' + (92 + i * 56) + 'px"><div class="lb' + (r[3] ? ' keep' : '') + '"' + (r[3] ? ' data-keep="1"' : '') + '><span class="em">' + r[0] + '</span> ' + T(r[1]) + '</div>' + r[2] + '</div>');
+      h.push('<div class="row" style="top:' + (86 + i * 55) + 'px"><div class="lb' + (r[3] ? ' keep' : '') + '"' + (r[3] ? ' data-keep="1"' : '') + '><span class="em">' + r[0] + '</span> ' + T(r[1]) + '</div>' + r[2] + '</div>');
     });
     h.push('</div>');
     // 休息
@@ -397,8 +398,8 @@
   }
   function toggleMute() {
     var locked = false;
-    try { locked = KG.audio.state && KG.audio.state() === 'suspended'; } catch (e) { locked = false; }
-    if (locked) { KG.app.unlock(); try { KG.audio.init(); KG.audio.resume(); } catch (e2) { /* ignore */ } return; }
+    try { var as = KG.audio.state ? KG.audio.state() : ''; locked = as === 'suspended' || as === 'interrupted'; } catch (e) { locked = false; }
+    if (locked) { KG.app.unlock('click'); try { KG.audio.resume(); } catch (e2) { /* ignore */ } return; }
     setSetting('muted', !S().muted);
   }
   function toggleFs() {
@@ -417,6 +418,7 @@
   ui.discover = function (id) { ui.sessionNew[id] = 1; hud.toastQ.push(id); };
   ui.hudReset = function () {
     hud.tbShow = null; hud.tbOp = null; hud.tbF = null;
+    hud.pwKey = null; hud.pwF = []; $('pwBar').innerHTML = '';
     hud.hearts = -1; hud.total = -1; hud.cap = null; hud.dots = ''; hud.findKey = ''; hud.toastQ = []; hud.toastOn = false; hud.toastUntil = 0;
     $('toast').classList.remove('on'); $('findCard').className = ''; $('hearts').innerHTML = ''; $('dots').innerHTML = '';
   };
@@ -444,8 +446,23 @@
       hud.total = total; hud.hearts = G.hearts;
       $('grace').style.width = (total * 52 + 10) + 'px';
     }
-    var gr = total > 0 && G.grace > 0 && G.running;
+    var gr = total > 0 && (G.grace > 0 || G.shielded()) && G.running;      // 扣心保护期、保护罩道具:爱心外圈的保护光圈
     if (gr !== hud.grace) { hud.grace = gr; $('grace').classList.toggle('on', gr); }
+    // 生效中的道具:图标 + 环形倒计时(同类只有一个;暂停时数值不变,自然冻结)
+    var act = G.pwActive(), key = '';
+    for (i = 0; i < act.length; i++) key += act[i].kind + ',';
+    var bar = $('pwBar');
+    if (key !== hud.pwKey) {
+      hud.pwKey = key;
+      var ph = '';
+      for (i = 0; i < act.length; i++) ph += '<div class="pw" data-k="' + act[i].kind + '" style="--c:' + act[i].color + '"><svg viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="28"/><circle class="arc" cx="32" cy="32" r="28" pathLength="100"/></svg><span class="em">' + act[i].icon + '</span></div>';
+      bar.innerHTML = ph;
+      hud.pwF = [];
+    }
+    for (i = 0; i < act.length; i++) {
+      var pf = Math.round(U.clamp(act[i].frac, 0, 1) * 100);
+      if (hud.pwF[i] !== pf) { hud.pwF[i] = pf; bar.children[i].querySelector('.arc').setAttribute('stroke-dasharray', pf + ' 100'); }
+    }
     // 胶囊
     var val = G.hideScore() ? G.sliced : (G.mode === 'find' ? (G.find ? G.find.stars : 0) : G.score);
     if (val !== hud.cap) {
@@ -542,10 +559,15 @@
       });
     }
     h.push('<div class="mid">' + mid + '</div>');
-    if (sum.newItems.length) {
-      var nr = '<div class="newrow"><span><span class="em">✨</span> ' + t('result.new') + '</span>';
-      for (i = 0; i < Math.min(9, sum.newItems.length); i++) nr += capHtml(sum.newItems[i], 'animation-delay:' + (1.7 + i * 0.07) + 's');
-      if (sum.newItems.length > 9) nr += '<span class="more num">+' + (sum.newItems.length - 9) + '</span>';
+    var pwn = sum.powerups || 0, maxNew = pwn ? 6 : 9;            // 有"获得道具"时新发现少摆几个,同一行放得下
+    if (sum.newItems.length || pwn) {
+      var nr = '<div class="newrow">';
+      if (sum.newItems.length) {
+        nr += '<span><span class="em">✨</span> ' + t('result.new') + '</span>';
+        for (i = 0; i < Math.min(maxNew, sum.newItems.length); i++) nr += capHtml(sum.newItems[i], 'animation-delay:' + (1.7 + i * 0.07) + 's');
+        if (sum.newItems.length > maxNew) nr += '<span class="more num">+' + (sum.newItems.length - maxNew) + '</span>';
+      }
+      if (pwn) nr += '<span class="pwgot"><span class="em">🎁</span> ' + t('result.power', { n: pwn }) + '</span>';
       h.push(nr + '</div>');
     }
     h.push('<div class="btn primary" id="btnAgain"><span class="em">🔁</span>&nbsp;' + t('result.again') + '</div><div class="btn secondary" id="btnMenu2"><span class="em">🏠</span>&nbsp;' + t('result.home') + '</div>');
@@ -716,6 +738,7 @@
     /* 右上角圆按钮:屏幕上至少 44 像素;触屏时按放大后的尺寸重新排开,没有全屏按钮就往右补位 */
     var k = Math.max(1, CFG.TOUCH.MIN_BTN_PX / (64 * v.s));
     root.style.setProperty('--bk', k.toFixed(3));
+    ui.btnK = k;                                                  // fx 给文字避让右上角图标条时要用
     var step = touch ? Math.max(80, Math.ceil(64 * k) + 8) : 80;
     ['hud', 'menu'].forEach(function (id) {
       var all = $(id).querySelectorAll('.rbtn[style]'), vis = [];

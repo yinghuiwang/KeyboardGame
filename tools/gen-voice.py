@@ -73,6 +73,14 @@ ZH_PHRASES = [
     ('休息一下。', ['休息一下']),
     ('按住不放哦!', ['按住不放哦']),
     ('把窗口拉大一点再玩。', ['把窗口拉大一点再玩']),
+    # 道具名(戳破礼物泡泡时读)
+    ('慢慢来!', ['慢慢来']),
+    ('变大大!', ['变大大']),
+    ('双倍星!', ['双倍星']),
+    ('保护罩!', ['保护罩']),
+    ('加一颗心!', ['加一颗心']),
+    ('果冻雨!', ['果冻雨']),
+    ('烟花!', ['烟花']),
 ]
 EN_PHRASES = [
     ('Press', ['Press']),
@@ -94,6 +102,14 @@ EN_PHRASES = [
     ('Press any key on the keyboard!', ['Press any key on the keyboard']),
     ('Listen, and find it!', ['Listen and find it']),
     ('Take a break.', ['Take a break']),
+    # Power-up names (read when a gift bubble is popped)
+    ('Slow motion!', ['Slow motion']),
+    ('Big jellies!', ['Big jellies']),
+    ('Double stars!', ['Double stars']),
+    ('Shield!', ['Shield']),
+    ('Extra heart!', ['Extra heart']),
+    ('Jelly rain!', ['Jelly rain']),
+    ('Fireworks!', ['Fireworks']),
 ]
 
 _PUNCT = re.compile(

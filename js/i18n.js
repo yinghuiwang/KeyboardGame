@@ -14,6 +14,10 @@
 
     // 启动页、主菜单
     'boot.hint': 'Click, or press any key to start',
+    'pw.slow': 'Slow Motion', 'pw.big': 'Big Jellies', 'pw.double': 'Double Stars', 'pw.shield': 'Shield',
+    'pw.heart': 'Extra Heart', 'pw.rain': 'Jelly Rain', 'pw.fireworks': 'Fireworks',
+    'result.power': 'Power-ups ×{n}',
+    'set.power': 'Power-ups', 'set.power.tx': 'Gift bubbles drop on combos',
     'boot.hint@touch': 'Tap to start',
     'rotate.msg': 'Please turn your device sideways',
     'ready.keys@touch': 'Tap a key below',
@@ -134,6 +138,10 @@
     'doc.title': '字母果冻星 · 键盘切切乐',
 
     'boot.hint': '点一下，或者按任意键开始',
+    'pw.slow': '慢慢来', 'pw.big': '变大大', 'pw.double': '双倍星', 'pw.shield': '保护罩',
+    'pw.heart': '加一颗心', 'pw.rain': '果冻雨', 'pw.fireworks': '烟花',
+    'result.power': '获得道具 ×{n}',
+    'set.power': '道具', 'set.power.tx': '连击时会掉落礼物泡泡',
     'boot.hint@touch': '点一下开始',
     'rotate.msg': '请把设备横过来',
     'ready.keys@touch': '点下面的键',

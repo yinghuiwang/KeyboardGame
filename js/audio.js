@@ -7,8 +7,14 @@
  * 不可用时调用,都静默返回,不抛异常。
  *
  * ── KG.audio 方法 ───────────────────────────────────────────────────────────
- * init()                 幂等。必须在用户手势(keydown / pointerdown)的处理函数里同步调用:
- *                        创建或恢复 AudioContext,并播一条音量为 0 的短句解锁 Safari 朗读。
+ * init()                 幂等。必须在用户手势的处理函数里同步调用(等同 unlock('init')):
+ *                        创建或恢复 AudioContext。
+ * unlock(evType)         【附加】每一次用户手势都调:只要 AudioContext 还没 running(含 iOS 的 'interrupted'),
+ *                        就再试一次 resume + 1 帧静音 buffer;iOS 上同时启动循环的无声 <audio>,
+ *                        让静音拨片不影响 Web Audio。触摸请在 touchend / pointerup / click 里调
+ *                        (iOS 上 touchstart / pointerdown 不算用户激活)。
+ * diag()                 【附加】音频现场状态(调试面板用),见函数处注释。
+ * testBeep(cb)           【附加】在点击手势里走一遍完整解锁并直接向输出播 0.5 秒蜂鸣;cb(结果文字)。
  * sfx(name, opts)        播放音效,返回是否真的排入了声音。未知 name 静默忽略。
  * speak(text, opts)      朗读,返回是否已受理。
  * cancelSpeech()         取消正在读的和等待的。
@@ -17,8 +23,9 @@
  * music.setScene(s)      【附加】'menu'(音乐 100%,默认)| 'game'(70%)| 'pause'(30%)。
  * setMaster(v) setMusicVolume(v)    0–100。
  * setMuted(b) setMusicEnabled(b) setVoiceEnabled(b)
- * suspend() / resume()   成对使用。suspend():取消朗读;页面此刻已失焦或隐藏 → 挂起 AudioContext
- *                        (彻底没声);页面仍在前台(Esc 或点按钮暂停)→ 只把音乐压到 30%,音效照常,
+ * suspend(hard) / resume()   成对使用。suspend():取消朗读;hard 为 true(窗口失焦,由 main.js 的 blur 事件
+ *                        显式传入)或页面已隐藏 → 挂起 AudioContext(彻底没声);否则(Esc 或点按钮暂停)
+ *                        → 只把音乐压到 30%,音效照常,
  *                        这样暂停面板上的按钮仍有声音。resume():恢复 AudioContext 和音乐音量;
  *                        若之前被挂起过,音乐从头开始。非暂停状态下重新获得焦点时也请调一次 resume()。
  * voiceInfo()            【附加】{ available, loaded, zh, en, clips, last }:zh / en = 该语言能不能读
@@ -58,6 +65,8 @@
  *   'word'             联想词弹出
  *   'task'             找一找:新任务
  *   'ready'            准备音(同 'countdown')
+ *   'item'             道具(礼物泡泡)出现:清脆的上行三连音
+ *   'itemGet'          戳破礼物泡泡,道具生效
  *   'timeup'           时间到(宝宝、简单的进度条走完)
  *   'finishSoft'       结算开场的轻柔版
  *   'tick'             结算分数滚动滴答
@@ -100,13 +109,22 @@
   function clamp(v, lo, hi) { v = +v; if (!(v === v)) v = lo; return v < lo ? lo : v > hi ? hi : v; }
   function later(fn, ms) { try { return setTimeout(fn, ms); } catch (e) { return 0; } }
   function unlater(id) { try { if (id) clearTimeout(id); } catch (e) {} }
+  /* 页面是否在前台:只看 document.hidden。不用 document.hasFocus()——iOS 装到主屏幕后和一些应用内
+   * WebView 里它可能长期返回 false;"窗口失焦即挂起"由 main.js 在 blur 事件里显式传给 suspend(true)。 */
   function pageActive() {
     try {
       if (typeof document === 'undefined' || !document) return true;
       if (document.hidden) return false;
-      if (typeof document.hasFocus === 'function' && !document.hasFocus()) return false;
     } catch (e) {}
     return true;
+  }
+  /* iOS / iPadOS(含伪装成 Mac 的 iPad) */
+  function isIOS() {
+    try {
+      var n = W.navigator || {};
+      if (/iP(hone|ad|od)/.test(String(n.userAgent || '') + ' ' + String(n.platform || ''))) return true;
+      return n.platform === 'MacIntel' && (n.maxTouchPoints || 0) > 1;
+    } catch (e) { return false; }
   }
 
   /* ───────────────────────── 状态 ───────────────────────── */
@@ -117,6 +135,10 @@
   var master = null, comp = null, sfxBus = null, musicBus = null, voiceBus = null, bassFilter = null, noiseBuf = null;
   var hardSuspended = false; // suspend() 时页面不在前台:AudioContext 已挂起
   var softSuspended = false; // suspend() 之后、resume() 之前:音乐压到 30%
+  var needUnlock = true;     // AudioContext 还没 running(或被系统打断):下一次用户手势要重新解锁
+  var D = {                  // 诊断(diag() 用)
+    tries: 0, lastEv: '', lastSfx: '', lastSfxOk: null, lastSfxWhy: '', silentErr: '', primed: 0, beep: '', stateLog: []
+  };
   var scene = 'menu';
   var SCENE_GAIN = { menu: 1.0, game: 0.7, pause: 0.3 };
   var ducked = false;        // 朗读中
@@ -384,6 +406,18 @@
       bell(v, N.G5, t, 0.002, 0.5, 0.20);
       bell(v, N.C6, t + 0.11, 0.002, 0.5, 0.20);
     },
+    item: function (v, t) {                        // 礼物泡泡出现:清脆的上行三连音
+      bell(v, N.E6, t, 0.002, 0.25, 0.13);
+      bell(v, N.G6, t + 0.07, 0.002, 0.25, 0.13);
+      bell(v, N.C7, t + 0.14, 0.002, 0.5, 0.13);
+    },
+    itemGet: function (v, t) {                     // 戳破礼物泡泡:"啵"一声加上行琶音
+      tone(v, 'sine', 420, t, 0.003, 0.09, 0.16, { to: 980, glide: 0.07 });
+      bell(v, N.C6, t + 0.05, 0.002, 0.3, 0.16);
+      bell(v, N.E6, t + 0.12, 0.002, 0.3, 0.16);
+      bell(v, N.G6, t + 0.19, 0.002, 0.3, 0.16);
+      bell(v, N.C7, t + 0.26, 0.002, 0.6, 0.16);
+    },
     task: function (v, t) {
       bell(v, N.E5, t, 0.002, 0.35, 0.16);
       bell(v, N.G5, t + 0.12, 0.002, 0.35, 0.16);
@@ -451,7 +485,8 @@
   var MIN_GAP = {
     slice: 0.045, powder: 0.08, wrong: 0.15,
     launch: 0.03, combo: 0.045, hover: 0.05, button: 0.03, tick: 0.04, star: 0.03,
-    miss: 0.08, word: 0.06, crit: 0.2, bomb: 0.1, heartLoss: 0.2, collect: 0.08
+    miss: 0.08, word: 0.06, crit: 0.2, bomb: 0.1, heartLoss: 0.2, collect: 0.08,
+    item: 0.3, itemGet: 0.15
   };
   var lastPlayed = {};
 
@@ -509,18 +544,20 @@
   /* ───────────────────────── sfx 入口 ───────────────────────── */
 
   // 现在能不能排入声音。AudioContext 尚未运行时最多允许 2 个声部"预排",避免解锁那一刻一起炸出来。
+  var whyNot = '';
   function canPlay() {
-    if (!ctx || st.muted || ctx.state === 'closed') return false;
-    if (hardSuspended) {
-      if (!pageActive()) return false;
-      wake();
-    }
+    whyNot = '';
+    if (!ctx) { whyNot = 'no-ctx'; return false; }
+    if (st.muted) { whyNot = 'muted'; return false; }
+    if (ctx.state === 'closed') { whyNot = 'closed'; return false; }
+    if (hardSuspended) { whyNot = 'hard-suspended'; return false; }      // 只有 resume() 或用户手势(unlock)能叫醒
     if (ctx.state !== 'running') {
       tryResumeCtx();
-      if (voices.length >= 2) return false;
+      if (voices.length >= 2) { whyNot = 'ctx-' + ctx.state; return false; }
     }
     return true;
   }
+  function noteSfx(name, ok, why) { D.lastSfx = name; D.lastSfxOk = ok; D.lastSfxWhy = ok ? '' : why; return ok; }
 
   function sfx(name, opts) {
     try {
@@ -529,17 +566,17 @@
       if (name === 'longpress') return longpress(o);
       if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(SFX, name)) return false;
       if (name === 'longpressDone') longpressStop();
-      if (!canPlay()) return false;
+      if (!canPlay()) return noteSfx(name, false, whyNot);
       var t = ctx.currentTime;
       var gap = MIN_GAP[name];
-      if (gap && lastPlayed[name] != null && t - lastPlayed[name] < gap && t >= lastPlayed[name]) return false;
+      if (gap && lastPlayed[name] != null && t - lastPlayed[name] < gap && t >= lastPlayed[name]) return name === 'hover' ? false : noteSfx(name, false, 'throttled');
       lastPlayed[name] = t;
       pruneVoices();
       var v = newVoice(o);
       SFX[name](v, t + 0.002, o);
-      return true;
+      return name === 'hover' ? true : noteSfx(name, true, '');
     } catch (e) {
-      return false;
+      return noteSfx(name, false, 'error: ' + (e && e.message));
     }
   }
 
@@ -689,6 +726,7 @@
   var clipCache = {};        // 'zh|键' → AudioBuffer | false(解码失败)
   var clipPending = {};      // 正在解码的:'zh|键' → [回调]
   var clipOk = 0, clipBad = 0;
+  var clipFails = {};        // 单条片段的解码失败次数(失败两次才把这一条判死)
 
   function voiceData() {
     try { var V = KG.VOICE; return V && typeof V === 'object' ? V : null; } catch (e) { return null; }
@@ -696,8 +734,9 @@
   function clipsPossible() {
     return !!voiceData() && !!(W.AudioContext || W.webkitAudioContext) && !clipsBroken();
   }
-  // 一条都没解出来却失败了好几次:这个浏览器解不了这种格式,以后全走系统语音
-  function clipsBroken() { return clipOk === 0 && clipBad >= 2; }
+  // 解码失败只影响那一条(那一条退回系统语音),不把整个片段系统判死:
+  // 旧 Safari 上头几次解码可能因为 AudioContext 还没放开而失败,之后是能解的
+  function clipsBroken() { return false; }
   function clipsReady() {
     return !!ctx && ctx.state === 'running' && !!voiceData() && !clipsBroken();
   }
@@ -762,18 +801,25 @@
     function settle(buf) {
       var list = clipPending[id] || [];
       delete clipPending[id];
-      if (buf) clipOk++; else clipBad++;
-      clipCache[id] = buf || false;
+      if (buf) { clipOk++; clipCache[id] = buf; }
+      else {
+        clipBad++;
+        clipFails[id] = (clipFails[id] || 0) + 1;
+        if (clipFails[id] >= 2) clipCache[id] = false;            // 这一条连着两次解不出:以后这一条走系统语音
+      }
       for (var i = 0; i < list.length; i++) { try { list[i](buf || null); } catch (e) {} }
     }
     try {
       var bin = W.atob(voiceData()[ref.lang][ref.key]);
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      var p = ctx.decodeAudioData(bytes.buffer, function (buf) { settle(buf); }, function () { settle(null); });
-      if (p && p.catch) p.catch(noop);
+      // 回调形式和 Promise 形式都兼容:旧 Safari 只有回调、返回 undefined;settle 只生效一次
+      var settled = false;
+      var once = function (buf) { if (settled) return; settled = true; settle(buf); };
+      var p = ctx.decodeAudioData(bytes.buffer, function (buf) { once(buf); }, function () { once(null); });
+      if (p && p.then) p.then(function (buf) { once(buf); }, function () { once(null); });
     } catch (e) {
-      settle(null);
+      if (clipPending[id]) settle(null);
     }
   }
   function stopClips(item) {
@@ -1132,6 +1178,149 @@
     } catch (e) {}
   }
 
+  /* ───────────────────────── 解锁(iOS 加固) ───────────────────────── */
+
+  /* 循环播放的无声 <audio>:iOS 上 Web Audio 归"环境音"类别,会被静音拨片静掉;页面里只要有一个
+   * 正在播放的 <audio>,音频会话就切到"播放"类别,Web Audio 随之出声。只在 iOS 上启用。 */
+  var silentEl = null, silentWanted = false;
+  function silentUri() {
+    var rate = 8000, n = 2000, len = 44 + n * 2, b = new Uint8Array(len), dv = new DataView(b.buffer), i;   // 0.25 秒 16 位单声道全零
+    function str(o, t) { for (var k = 0; k < t.length; k++) b[o + k] = t.charCodeAt(k); }
+    str(0, 'RIFF'); dv.setUint32(4, len - 8, true); str(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, n * 2, true);
+    var bin = '';
+    for (i = 0; i < len; i++) bin += String.fromCharCode(b[i]);
+    return 'data:audio/wav;base64,' + W.btoa(bin);
+  }
+  function silentPlay() {
+    if (!silentWanted) return;
+    try {
+      if (!silentEl) {
+        silentEl = document.createElement('audio');
+        silentEl.setAttribute('playsinline', ''); silentEl.setAttribute('webkit-playsinline', ''); silentEl.setAttribute('x-webkit-airplay', 'deny');
+        silentEl.playsInline = true; silentEl.loop = true; silentEl.preload = 'auto'; silentEl.controls = false;
+        silentEl.src = silentUri();
+      }
+      if (!silentEl.paused) return;
+      var p = silentEl.play();
+      D.silentErr = '';
+      if (p && p.catch) p.catch(function (e) { D.silentErr = String((e && e.name) || e); });      // 被拒绝:静默,下次手势再试
+    } catch (e) { D.silentErr = String((e && e.name) || e); }
+  }
+  function silentPause() { try { if (silentEl && !silentEl.paused) silentEl.pause(); } catch (e) {} }
+  /* 经典解锁:在手势里启动一个 1 帧的静音 buffer,老版本 iOS 要这样才真正放开输出 */
+  function primeBuffer() {
+    try {
+      var src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, 22050);
+      src.connect(ctx.destination);
+      if (src.start) src.start(0); else src.noteOn(0);
+      D.primed++;
+    } catch (e) {}
+  }
+  function watchState() {
+    try {
+      ctx.onstatechange = function () {
+        var s = String(ctx.state);
+        D.stateLog.push(s); if (D.stateLog.length > 6) D.stateLog.shift();
+        if (s !== 'running' && pageActive() && !hardSuspended) needUnlock = true;     // 被系统打断(来电、切后台回来):下次手势重新解锁
+        if (s === 'running') needUnlock = false;
+      };
+    } catch (e) {}
+  }
+  /* 每一次用户手势都调。只要还没 running 就重试,不看任何游戏状态。 */
+  function unlock(evType) {
+    D.tries++; D.lastEv = String(evType || '');
+    try { if (W.navigator && W.navigator.audioSession) W.navigator.audioSession.type = 'playback'; } catch (e) {}
+    try {
+      if (!ctx) {
+        var AC = W.AudioContext || W.webkitAudioContext;
+        if (AC) {
+          try {
+            ctx = new AC();
+            buildGraph();
+            watchState();
+          } catch (e) {
+            try { if (ctx && ctx.close) ctx.close(); } catch (e2) {}
+            ctx = null;
+          }
+        }
+      }
+      if (ctx) {
+        var stuck = ctx.state !== 'running';
+        if (stuck && music.playing) hardSuspended = true;          // 让 wake() 把音乐从头排,免得恢复瞬间一串旧音符
+        if (hardSuspended) wake();                                 // 任何一次手势都清掉硬挂起
+        else tryResumeCtx();
+        if (stuck || needUnlock || D.primed < 1) primeBuffer();
+        if (music.wanted && !music.playing) musicBegin();
+      }
+    } catch (e) {}
+    if (isIOS()) { silentWanted = true; silentPlay(); }
+    try { if (!clipsPossible()) unlockSpeech(); } catch (e) {}       // 朗读走内置片段时不碰 speechSynthesis(iOS 上它可能改动音频会话)
+    try { loadVoices(); refreshAvailable(); } catch (e) {}
+    return !!ctx;
+  }
+  /* 页面回到前台:标记下次手势要重新解锁(iOS 回来后 ctx 常停在 interrupted / suspended) */
+  try {
+    var onShow = function () { try { if (!document.hidden && (!ctx || ctx.state !== 'running')) needUnlock = true; } catch (e) {} };
+    document.addEventListener('visibilitychange', function () { if (document.hidden) silentPause(); else onShow(); }, false);
+    W.addEventListener('pageshow', onShow, false);
+    W.addEventListener('pagehide', silentPause, false);
+  } catch (e) {}
+
+  /* 调试面板的"测试声音":完整解锁后直接向输出端播 0.5 秒蜂鸣,只受"静音"开关约束 */
+  function testBeep(cb) {
+    var say = function (m) { D.beep = m; try { if (cb) cb(m); } catch (e) {} };
+    try {
+      unlock('test');
+      if (!ctx) { say('no AudioContext'); return; }
+      if (st.muted) { say('muted (turn sound on)'); return; }
+      var t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.25, t + 0.02); g.gain.setValueAtTime(0.25, t + 0.45); g.gain.linearRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t + 0.55);
+      say('queued, ctx=' + ctx.state);
+      var t0 = ctx.currentTime;
+      later(function () { say((ctx.state === 'running' && ctx.currentTime > t0 + 0.2 ? 'played' : 'NOT playing') + ', ctx=' + ctx.state + ', clock +' + (ctx.currentTime - t0).toFixed(2) + 's'); }, 700);
+    } catch (e) { say('error: ' + (e && e.message)); }
+  }
+  function osVersion() {
+    try {
+      var ua = String(W.navigator.userAgent || ''), m;
+      if ((m = /(iPhone|iPad|iPod).*? OS (\d+[_\d]*)/.exec(ua))) return m[1] + ' ' + m[2].replace(/_/g, '.');
+      if ((m = /Android (\d+[.\d]*)/.exec(ua))) return 'Android ' + m[1];
+      if ((m = /Mac OS X (\d+[_.\d]*)/.exec(ua))) return 'Mac ' + m[1].replace(/_/g, '.') + ((W.navigator.maxTouchPoints || 0) > 1 ? ' (iPad?)' : '');
+      if ((m = /Windows NT (\d+[.\d]*)/.exec(ua))) return 'Windows ' + m[1];
+      return ua.slice(0, 40);
+    } catch (e) { return '?'; }
+  }
+  /* 音频现场状态:ctx 状态与采样率、挂起标记、静音与音量、最近一次音效是否被接受及原因、
+   * 最近一次朗读走的哪条路、无声 <audio> 是否在播、audioSession、页面可见性、解锁次数与事件、系统版本 */
+  function diag() {
+    var n = W.navigator || {}, as = null, o = {};
+    try { as = n.audioSession ? String(n.audioSession.type) : null; } catch (e) { as = '?'; }
+    o.ctx = ctx ? String(ctx.state) : 'none';
+    o.sampleRate = ctx ? ctx.sampleRate : 0;
+    o.time = ctx ? Math.round(ctx.currentTime * 10) / 10 : 0;
+    o.hardSuspended = hardSuspended; o.softSuspended = softSuspended; o.needUnlock = needUnlock;
+    o.muted = st.muted; o.master = st.master; o.music = st.musicOn ? st.musicVol : 'off'; o.voiceOn = st.voiceOn;
+    o.lastSfx = D.lastSfx; o.lastSfxOk = D.lastSfxOk; o.lastSfxWhy = D.lastSfxWhy;
+    o.lastSpeech = lastSource || 'none';
+    o.clips = { possible: clipsPossible(), ok: clipOk, bad: clipBad };
+    o.ios = isIOS();
+    o.silentAudio = silentEl ? (silentEl.paused ? 'paused' : 'playing') : (silentWanted ? 'none' : 'off');
+    o.silentErr = D.silentErr;
+    o.audioSession = as === null ? 'absent' : as;
+    try { o.hidden = !!document.hidden; o.hasFocus = typeof document.hasFocus === 'function' ? !!document.hasFocus() : null; } catch (e) {}
+    try { o.standalone = n.standalone === true || !!(W.matchMedia && W.matchMedia('(display-mode: standalone)').matches); } catch (e2) { o.standalone = false; }
+    o.unlockTries = D.tries; o.lastUnlockEv = D.lastEv; o.primed = D.primed;
+    o.stateLog = D.stateLog.join('>');
+    o.beep = D.beep;
+    o.os = osVersion();
+    return o;
+  }
+
   /* ───────────────────────── 挂起与恢复 ───────────────────────── */
 
   // 从"页面不在前台时的挂起"里醒来:恢复 AudioContext,音乐从头开始
@@ -1163,32 +1352,10 @@
   var api = {
     speechAvailable: false,
 
-    init: function () {
-      /* iOS:声明为"播放"类音频,静音拨片拨到静音时也出声(支持 Audio Session API 的 Safari) */
-      try { if (W.navigator && W.navigator.audioSession) W.navigator.audioSession.type = 'playback'; } catch (e) {}
-      try {
-        if (!ctx) {
-          var AC = W.AudioContext || W.webkitAudioContext;
-          if (AC) {
-            try {
-              ctx = new AC();
-              buildGraph();
-            } catch (e) {
-              try { if (ctx && ctx.close) ctx.close(); } catch (e2) {}
-              ctx = null;
-            }
-          }
-        }
-        if (ctx) {
-          if (hardSuspended) wake();
-          else tryResumeCtx();
-          if (music.wanted && !music.playing) musicBegin();
-        }
-      } catch (e) {}
-      try { unlockSpeech(); } catch (e) {}
-      try { loadVoices(); refreshAvailable(); } catch (e) {}
-      return !!ctx;
-    },
+    init: function () { return unlock('init'); },
+    unlock: unlock,
+    diag: diag,
+    testBeep: testBeep,
 
     sfx: sfx,
     speak: speak,
@@ -1249,14 +1416,15 @@
       } catch (e) {}
     },
 
-    suspend: function () {
+    suspend: function (hard) {
       try {
         cancelSpeech();
         longpressStop();
         softSuspended = true;
         if (!ctx) return;
-        if (!pageActive()) {
+        if (hard === true || !pageActive()) {                    // 硬挂起:窗口失焦(调用方明说)或页面已隐藏
           hardSuspended = true;
+          silentPause();
           if (ctx.state === 'running' && ctx.suspend) {
             var p = ctx.suspend();
             if (p && p.catch) p.catch(noop);
@@ -1270,6 +1438,7 @@
       try {
         softSuspended = false;
         if (!ctx) return;
+        silentPlay();
         if (!wake()) applyMusicGain(0.3);
       } catch (e) {}
     },

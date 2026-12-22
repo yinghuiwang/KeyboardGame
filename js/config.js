@@ -94,6 +94,42 @@
       FONT_K: 2.1,              // 键帽文字相对完整键盘的放大倍数
       STAY_P: 0.7               // 自动选字时留在当前页的概率(少翻页)
     },
+    /* 道具(礼物泡泡):连击、连续切中时随机掉落;划过即戳破生效。01 第 4.12 节 */
+    POWER: {
+      SAFE_TIME: 8,             // 开局前 8 秒不出
+      COOLDOWN: 12,             // 两次掉落之间至少隔 12 秒(从上一个出现时算起)
+      MAX_ON_SCREEN: 1,         // 同屏最多 1 个
+      COMBO_STEP: 5,            // 连击每到 5 的倍数判定一次
+      COMBO_P: [0.5, 0.7, 0.9, 1.0],   // 第 1、2、3 档的概率,第 4 档(连击 20)起 100%
+      STREAK_N: 6,              // 连续切中 6 个整字符(第一刀,期间没遗漏、没碰嘭嘭球)判定一次
+      STREAK_P: 0.4,
+      DIFF_K: { baby: 1.0, easy: 1.2, normal: 1.0, hard: 0.8 },   // 各档概率系数(乘完封顶 1)
+      BUBBLE: {
+        R: 52,                  // 泡泡半径(lu)
+        HIT_K: 1.3,             // 判定圈 = 半径 × 1.3
+        X: [150, 1130],         // 出现的水平范围
+        Y: [190, 300],          // 停留高度范围
+        RISE: 1.4,              // 从键盘上沿飘到停留高度的时间(秒)
+        STAY: 6, STAY_BABY: 8,  // 停留时间(宝宝档物理下 8 秒)
+        LEAVE: 1.2,             // 向上飘走并淡出的时间
+        LEAVE_DY: 150,
+        SWAY: 22, SWAY_PERIOD: 3.2, BOB: 8, BOB_PERIOD: 2.4,     // 左右摆动、上下轻浮
+        DOTS: 8, DOT_R: 5, DOT_SPIN: 40                          // 外圈彩色光点:个数、半径、转速(度/秒)
+      },
+      PLAIN: ['slow', 'big', 'rain', 'fireworks'],               // 宝宝、自动抛(无心无分)只出这四种
+      ORDER: ['slow', 'big', 'double', 'shield', 'heart', 'rain', 'fireworks'],
+      ITEMS: {
+        slow:      { icon: '⏳', color: '#A9E4FA', w: 3, dur: 6, k: 0.5 },     // 物理时间步长 ×0.5
+        big:       { icon: '🔍', color: '#B6F09C', w: 3, dur: 8, k: 1.35 },    // 新抛出的整字符尺寸 ×1.35
+        double:    { icon: '⭐', color: '#FFD166', w: 3, dur: 8, k: 2 },       // 得分 ×2(保底刀除外)
+        shield:    { icon: '🛡️', color: '#8FB8FF', w: 3, dur: 8 },             // 遗漏、嘭嘭球不扣心不结束
+        heart:     { icon: '❤️', color: '#FF8E9A', w: 2, wFull: 0.5, bonus: 50 },   // +1 心;满心时 +50 分且权重降到 0.5
+        rain:      { icon: '🌈', color: '#D7CBFF', w: 2, count: 6, gap: 0.25 },     // 依次抛 6 个安全字母
+        fireworks: { icon: '🎆', color: '#FF9F45', w: 2, bonus: 30, speed: 900 }    // 场上整字符各切一刀;没有则 +30 分
+      },
+      SLOW_TINT: 0.14,          // 慢慢来期间的蓝色边缘晕影透明度(≤ 0.2)
+      DOT_COLORS: ['#FFD166', '#FF8FB8', '#8FB8FF', '#B6F09C', '#D7CBFF', '#FF9F45', '#A9E4FA', '#FFF3B0']
+    },
     SWING_PERIOD: 1.6,          // 整字摇摆周期(秒)
     KEY_COOLDOWN: 0.3,          // 同一个键两次抛出最小间隔
     AUTO_RETRY: 0.5,
