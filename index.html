@@ -5,6 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Jelly Letters · Keyboard Slice Fun</title>
 <link rel="stylesheet" href="css/style.css">
+<!-- 语音片段(约 1 MB)由下面的加载层异步下载并显示进度;单文件构建会把它直接内联 -->
+<meta name="kg-voice" content="js/voice-data.js">
+<style>
+#kgload{position:fixed;left:0;top:0;width:100%;height:100%;z-index:8000;display:flex;flex-direction:column;align-items:center;justify-content:center;
+background:linear-gradient(#171A45,#262262 60%,#3A2E72);color:#fff;font-family:"Arial Rounded MT Bold","PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+-webkit-user-select:none;user-select:none;touch-action:none;opacity:0;animation:kgload-in .2s linear .25s forwards;transition:opacity .3s linear}
+#kgload.done{opacity:0!important;animation:none;pointer-events:none}
+#kgload svg{width:96px;height:96px;animation:kgload-bob 1.2s ease-in-out infinite}
+#kgload .t{margin:10px 0 18px;font-size:30px;font-weight:700;letter-spacing:1px}
+#kgload .bar{width:min(320px,70vw);height:14px;border-radius:7px;background:rgba(255,255,255,.16);overflow:hidden}
+#kgload .fill{width:0;height:100%;border-radius:7px;background:linear-gradient(90deg,#2FC9A0,#8CF0D2)}
+#kgload .p{margin-top:10px;font-size:15px;color:#C9CDF2;font-weight:400}
+.kgloading #pwa-chip{display:none!important}
+@keyframes kgload-in{to{opacity:1}}
+@keyframes kgload-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@media (prefers-reduced-motion:reduce){#kgload svg{animation:none}}
+@media (max-height:300px){#kgload svg{width:64px;height:64px}#kgload .t{font-size:22px;margin:6px 0 10px}}
+</style>
 <!-- PWA:安装到主屏幕与离线缓存(单文件构建会去掉 data-pwa 的标签) -->
 <meta name="theme-color" content="#171A45">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,17 +32,103 @@
 <link data-pwa rel="manifest" href="manifest.webmanifest">
 <link data-pwa rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link data-pwa rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<script data-pwa src="js/pwa.js"></script>
+<script data-pwa defer src="js/pwa.js"></script>
 </head>
 <body>
+<!-- 加载层:脚本和语音下载期间显示进度,全部就绪后淡出 -->
+<div id="kgload" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<svg viewBox="96 120 320 320" aria-hidden="true"><path d="M136 380C136 232 186 150 256 150C326 150 376 232 376 380C376 404 356 414 256 414C156 414 136 404 136 380Z" fill="#1E9E7C" transform="translate(0 14)"/><path d="M136 380C136 232 186 150 256 150C326 150 376 232 376 380C376 404 356 414 256 414C156 414 136 404 136 380Z" fill="#5ADDB9" stroke="#fff" stroke-width="14" stroke-linejoin="round"/><ellipse cx="212" cy="214" rx="34" ry="20" fill="#fff" opacity=".55" transform="rotate(-28 212 214)"/><circle cx="216" cy="310" r="15" fill="#2B2D5C"/><circle cx="296" cy="310" r="15" fill="#2B2D5C"/><circle cx="221" cy="305" r="5" fill="#fff"/><circle cx="301" cy="305" r="5" fill="#fff"/><path d="M232 340Q256 364 280 340" fill="none" stroke="#2B2D5C" stroke-width="9" stroke-linecap="round"/></svg>
+<div class="t"></div>
+<div class="bar"><div class="fill"></div></div>
+<div class="p"></div>
+</div>
+<script>
+/* 加载进度。脚本部分按下面几处 KGLoad.s() 的调用推进;语音片段用 XHR 下载以取得真实进度,
+   file:// 下(XHR 不可用)改用 <script> 注入并让进度条缓慢前进。全部完成后淡出并派发 kgloaded 事件。 */
+(function () {
+  'use strict';
+  var el = document.getElementById('kgload'), root = document.documentElement;
+  root.className += ' kgloading';   // 加载期间藏起左下角的安装入口
+  var fill = el.querySelector('.fill'), txt = el.querySelector('.p');
+  var zh = /^zh/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '');
+  el.querySelector('.t').textContent = zh ? '字母果冻星' : 'Jelly Letters';
+  var meta = document.querySelector('meta[name="kg-voice"]');
+  var src = meta && meta.getAttribute('content');
+  var VOICE_BYTES = 1150000;          // 语音文件的大致字节数,服务器不给总长度时用来估算进度
+  var VW = src ? 0.85 : 0;            // 语音在总进度里的占比
+  var sPart = 0, vPart = src ? 0 : 1, sDone = false, vDone = !src, shown = 0, creepAt = 0;
+  var L = window.KGLoad = { finished: false, s: function (f) { sPart = Math.max(sPart, f); if (f >= 1) { sDone = true; check(); } } };
+
+  function render() {
+    var n = Math.round(shown * 100);
+    fill.style.width = (shown * 100).toFixed(1) + '%';
+    txt.textContent = (zh ? '加载中… ' : 'Loading… ') + n + '%';
+    el.setAttribute('aria-valuenow', n);
+  }
+  function frame() {
+    if (L.finished) return;
+    if (creepAt) vPart = Math.max(vPart, 0.9 * (1 - Math.exp(-(Date.now() - creepAt) / 4000)));
+    var target = Math.min(0.99, sPart * (1 - VW) + vPart * VW);
+    shown += (target - shown) * 0.18;
+    render();
+    (window.requestAnimationFrame || setTimeout)(frame, 50);
+  }
+  function check() {
+    if (L.finished || !sDone || !vDone) return;
+    L.finished = true;
+    shown = 1; render();
+    el.className = 'done';
+    root.className = root.className.replace(/\s*\bkgloading\b/, '');
+    window.removeEventListener('keydown', blockKey, true);
+    window.removeEventListener('keyup', blockKey, true);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 350);
+    try { window.dispatchEvent(new Event('kgloaded')); } catch (e) { /* 旧浏览器:忽略 */ }
+  }
+  function voiceEnd() { vPart = 1; vDone = true; creepAt = 0; check(); }   // 失败也放行:游戏会退回系统语音
+  function viaTag(url) {
+    if (!creepAt && url === src) creepAt = Date.now();
+    var sc = document.createElement('script');
+    sc.src = url; sc.onload = voiceEnd; sc.onerror = voiceEnd;
+    document.head.appendChild(sc);
+  }
+  function viaXhr() {
+    var x = new XMLHttpRequest();
+    x.open('GET', src, true);
+    x.onprogress = function (e) {
+      var total = e.lengthComputable && e.total ? e.total : VOICE_BYTES;
+      vPart = Math.max(vPart, Math.min(0.98, e.loaded / total));
+    };
+    x.onload = function () {
+      if (x.status !== 200 || !x.responseText) { viaTag(src); return; }
+      try {
+        var url = URL.createObjectURL(new Blob([x.responseText], { type: 'text/javascript' }));
+        vPart = 0.99;
+        viaTag(url);
+      } catch (e) { viaTag(src); }
+    };
+    x.onerror = function () { viaTag(src); };
+    x.send();
+  }
+  if (src) { if (location.protocol === 'file:' || !window.XMLHttpRequest || !window.Blob || !window.URL) viaTag(src); else viaXhr(); }
+
+  /* 加载期间挡住输入,免得游戏在加载层后面被点开 */
+  function blockKey(e) { if (!(e.metaKey || e.ctrlKey || e.altKey)) e.stopImmediatePropagation(); }
+  window.addEventListener('keydown', blockKey, true);
+  window.addEventListener('keyup', blockKey, true);
+  ['pointerdown', 'pointerup', 'pointermove', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click'].forEach(function (t) {
+    el.addEventListener(t, function (e) { e.stopPropagation(); });
+  });
+  frame();
+})();
+</script>
 <canvas id="cv" tabindex="0"></canvas>
 <div id="ui"></div>
 <div id="debug"></div>
 <noscript>Please turn on JavaScript to play.</noscript>
 <!-- 开发 A:数据与声音(必须先加载) -->
 <script src="js/data.js"></script>
-<script src="js/voice-data.js"></script>
 <script src="js/audio.js"></script>
+<script>KGLoad.s(0.3)</script>
 <!-- 开发 B -->
 <script src="js/config.js"></script>
 <script src="js/i18n.js"></script>
@@ -32,11 +136,13 @@
 <script src="js/store.js"></script>
 <script src="js/items.js"></script>
 <script src="js/sprites.js"></script>
+<script>KGLoad.s(0.6)</script>
 <script src="js/keyboard.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/game.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/input.js"></script>
 <script src="js/main.js"></script>
+<script>KGLoad.s(1)</script>
 </body>
 </html>

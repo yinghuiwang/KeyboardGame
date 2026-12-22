@@ -235,7 +235,10 @@
     tick();
     if (flag !== 'seen' || force) {          // 第一次用浏览器打开时自动弹一次,之后靠左下角的入口按钮
       setFlag('seen');
-      setTimeout(open, 600);
+      // 等加载层消失后再弹,不要盖在加载进度上
+      var show = function () { setTimeout(open, 600); };
+      if (!window.KGLoad || window.KGLoad.finished) show();
+      else window.addEventListener('kgloaded', function once() { window.removeEventListener('kgloaded', once); show(); });
     }
   }
 

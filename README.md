@@ -132,6 +132,7 @@ Plain HTML5 Canvas and vanilla JavaScript, with zero dependencies and no build s
 - Everything on screen is drawn in code; the only image files are the app icons in `icons/`.
 - Sound effects and background music are synthesised live with Web Audio.
 - Speech plays the embedded voice clips first and falls back to the browser's `speechSynthesis` when a clip is missing.
+- A loading screen with a progress bar covers the first start: the voice clips (about 1 MB) are downloaded in the background with real progress, and the game falls back to the browser's voice if that download fails.
 - Slicing is implemented as a character texture plus a convex clipping polygon; each cut splits the polygon in two.
 
 ```

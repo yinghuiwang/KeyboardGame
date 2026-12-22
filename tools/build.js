@@ -38,6 +38,19 @@ let html = read('index.html');
 // 单文件版不需要 PWA 相关的标签(清单、图标、service worker 注册)。
 html = html.replace(/[ \t]*<(?:link|script)\b[^>]*\bdata-pwa\b[^>]*>(?:<\/script>)?\n?/g, '');
 
+// 语音片段在开发版里由加载层异步下载(index.html 里的 <meta name="kg-voice">)。
+// 单文件版没有网络请求,改成普通脚本直接内联,放在 audio.js 之前。
+{
+  const m = html.match(/[ \t]*<meta name="kg-voice" content="([^"]+)">\n?/);
+  if (m) {
+    if (!read('sw.js').includes(`'${m[1]}'`)) throw new Error(`sw.js 的 PRECACHE 缺少:${m[1]}`);
+    html = html.replace(m[0], '');
+    const anchor = '<script src="js/audio.js"></script>';
+    if (!html.includes(anchor)) throw new Error('index.html 里找不到 js/audio.js 的标签,无法插入语音片段');
+    html = html.replace(anchor, `<script src="${m[1]}"></script>\n${anchor}`);
+  }
+}
+
 const cssRefs = [];
 const jsRefs = [];
 html.replace(/<link\s+rel="stylesheet"\s+href="([^"]+)"\s*>/g, (_, href) => cssRefs.push(href));
