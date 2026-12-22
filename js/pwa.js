@@ -4,10 +4,12 @@
 (function () {
   'use strict';
 
+  if (location.protocol === 'file:') return;
   var secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  if (!secure) return;
+  // 网址带 ?install 时强制弹出引导(即使之前点过"不再提示"),方便家长随时查看。
+  var force = /[?&]install\b/.test(location.search);
 
-  if ('serviceWorker' in navigator) {
+  if (secure && 'serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').catch(function () { /* 注册失败不影响游戏 */ });
     });
@@ -58,7 +60,8 @@
       inApp: 'This in-app browser cannot install apps. Tap the {menu} menu and choose “Open in browser”, then come back to this guide.',
       tip: 'Tip: turn your device sideways to play.',
       ok: 'Got it',
-      never: 'Don’t show again'
+      never: 'Don’t show again',
+      insecure: 'This address is not https, so the app cannot be installed or played offline from here. Open the https address instead.'
     },
     zh: {
       chip: '安装到主屏幕',
@@ -80,7 +83,8 @@
       inApp: '当前是应用内置的浏览器，无法安装。请点 {menu} 菜单，选择“在浏览器中打开”，再回到这个引导。',
       tip: '提示：把设备横过来玩。',
       ok: '知道了',
-      never: '不再提示'
+      never: '不再提示',
+      insecure: '当前网址不是 https，无法安装，也不能离线使用。请改用 https 地址打开。'
     }
   };
   function lang() { return /^zh/i.test(document.documentElement.lang || '') ? 'zh' : 'en'; }
@@ -178,6 +182,7 @@
       if (iosSafari) h += steps(T.iosSteps);
       else h += '<p class="pwa-note">' + esc(T.iosOther) + '</p>' + steps(T.iosSteps);
     } else {
+      if (!secure) h += '<p class="pwa-note">' + esc(T.insecure) + '</p>';
       if (deferredPrompt) h += '<p class="pwa-lead">' + esc(T.androidOneTap) + '</p><button type="button" class="pwa-install">' + esc(T.install) + '</button>';
       h += steps(T.androidSteps);
     }
@@ -225,10 +230,10 @@
   function start() {
     var flag = getFlag();
     build();
-    if (flag === 'never') { chipOff = true; return; }
+    if (flag === 'never' && !force) { chipOff = true; return; }
     setInterval(tick, 500);
     tick();
-    if (flag !== 'seen') {          // 第一次用浏览器打开时自动弹一次,之后靠左下角的入口按钮
+    if (flag !== 'seen' || force) {          // 第一次用浏览器打开时自动弹一次,之后靠左下角的入口按钮
       setFlag('seen');
       setTimeout(open, 600);
     }
