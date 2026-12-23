@@ -114,7 +114,7 @@
     if (key.special === 'modifier') { kb.down(code, 'mod'); modSpeak(key); return; }
     if (isShift) {
       kb.shiftHeld = true;
-      if (G.mode === 'find') {                                     // 找一找:目标是 Shift 时按下即算;否则 Shift 不算错
+      if (G.mode === 'find' || G.mode === 'spell') {               // 拼一拼同样:Shift 不抛、不算错。找一找:目标是 Shift 时按下即算;否则 Shift 不算错
         var F = G.find;
         if (F && F.spec && F.spec.id === 'Shift') showResult(key, G.press(key, false));
         else kb.down(code, 'throw');
@@ -148,7 +148,7 @@
       kb.shiftHeld = !!e.shiftKey || kb.sticky;
       var rec = shiftRec[code];
       delete shiftRec[code];
-      if (rec && rec.clean && U.now() - rec.t <= CFG.SHIFT_TAP && KG.app.state === 'playing' && G.mode !== 'find') {
+      if (rec && rec.clean && U.now() - rec.t <= CFG.SHIFT_TAP && KG.app.state === 'playing' && G.mode !== 'find' && G.mode !== 'spell') {
         var r = G.press(key, false);
         if (r === 'thrown') kb.flash(code, 'throw', 0.18); else if (r === 'rejected') kb.flash(code, 'reject', 0.18);
       }
@@ -183,7 +183,7 @@
         return false;
       }
       stickyOff();
-      if (st === 'playing' && G.mode !== 'find') {
+      if (st === 'playing' && G.mode !== 'find' && G.mode !== 'spell') {
         G.noteKey();
         var r = G.press(key, false);
         kb.flash(h.code, r === 'thrown' ? 'throw' : 'reject', 0.18);

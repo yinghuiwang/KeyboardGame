@@ -144,6 +144,26 @@
       { id: 'functions', title: KG.t('group.functions'), items: I.FN_IDS.slice() }
     ];
   };
+  /* 果冻长大:按累计切中次数算形态 0–4(0 没点亮;1 点亮;2 睁眼微笑;3 戴配饰;4 金边) */
+  I.formOfCount = function (n) {
+    var T = CFG.GROW.STEPS, f = 0;
+    for (var i = 0; i < T.length; i++) if (n >= T[i]) f = i + 1;
+    return f;
+  };
+  I.form = function (id) { return I.formOfCount(KG.store.data.codex[id] || 0); };
+  /* 离下一形态还差几次;已经是最高形态返回 0 */
+  I.toGrow = function (id) {
+    var n = KG.store.data.codex[id] || 0, T = CFG.GROW.STEPS;
+    for (var i = 0; i < T.length; i++) if (n < T[i]) return T[i] - n;
+    return 0;
+  };
+  /* 一个图鉴组的星级:1 全点亮;2 全部至少戴配饰;3 全金边 */
+  I.groupStars = function (g) {
+    var min = 9;
+    g.items.forEach(function (id) { if (I.byId(id)) min = Math.min(min, I.form(id)); });
+    if (min === 9) return 0;
+    return min >= 4 ? 3 : (min >= 3 ? 2 : (min >= 1 ? 1 : 0));
+  };
   I.totalItems = function () {
     var n = 0; I.groups().forEach(function (g) { n += g.items.length; }); return n;
   };

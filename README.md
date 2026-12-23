@@ -63,6 +63,8 @@ The interface and the voice are available in English and Simplified Chinese. The
 - **Boomballs**: sleepy spiky balls mixed in with the characters. They cannot be sliced, and touching one costs a heart. They only puff a little smoke, with no fire and no screen flash.
 - **Power-ups**: combos and streaks of clean slices randomly release a glowing gift bubble; swipe through it to use it. A missed bubble just floats away.
 - **Little events**: from 40 seconds into a round, a short event shows up now and then. Only one runs at a time, and nothing is lost if it is not completed. **Rainbow Time** (Easy, Normal, Hard): one row of keys lights up slowly from left to right; press the key that is lit and its character flies with a rainbow tail and scores ×2 when sliced. **Count to Five** (every mode except Find It): five empty slots appear, each whole character sliced fills one and is counted aloud, and a full row sets off small fireworks.
+- **Special slices**: some characters burst in their own way on the first cut. A digit throws out as many big stars as its value (5 gives five stars, 0 gives one hollow ring), an arrow key sprays its juice the way the arrow points, the space bar sprays a wide flat band, and Enter makes a small ripple that dips and bounces back.
+- **Shiny jellies**: about one launch in 25 is a shiny jelly with four little stars circling it. Slicing it gives extra juice, twelve gold stars, a higher chime and 20 bonus points. They do not appear in Find It or Spell.
 - **Word bubbles**: the first slice of a letter pops up a bubble such as A → 🍎 Apple, and when things are calm the game also says "A, Apple" (once per letter per round). The matching key lights up on every hit.
 
 ### Power-ups
@@ -88,6 +90,7 @@ Baby only gets Slow Motion, Big Jellies, Jelly Rain and Fireworks, and Auto gets
 | Normal | 5–6 | Medium speed, 3 hearts, the game occasionally launches characters by itself |
 | Hard | 6–7 | Fast, 3 hearts, the game keeps launching characters and speeds up; touching a Boomball ends the round |
 | Find It | 3–7 | Hear "Press A", find and press that key, then slice it. Hints arrive step by step (first the key's row glows, then the key blinks) and wrong presses cost nothing; finding the key before it blinks earns a ⭐. 5, 8 or 10 questions per round, depending on the age band |
+| Spell | 4–7 | A picture and a row of empty plates appear and the word is read aloud ("cat"). Press its letters one by one; each letter jelly is sliced and half of it lands on its plate. Hints work as in Find It, and a wrong key only says "This is X". When the word is complete the game spells it out ("C, A, T, cat!") and tosses up a big picture jelly to slice as a reward. 5 short words per round (3 for ages 2–3); letters found before the hint blinks earn a ⭐. No timer, nothing to lose |
 | Auto | 2–7 | No key presses needed: the game keeps launching and naming characters, and the child just slices. Scored, with eight speed levels: the higher the score, the faster it gets, and it quietly eases off when the child falls behind. No hearts, cannot be lost |
 
 A round lasts 180 seconds in Baby, Easy and Auto.
@@ -125,6 +128,8 @@ Find It quietly remembers how familiar each character is: a character that was m
 ## Other features
 
 - **Jelly Book**: a collection of 77 letters, digits, symbols and function keys. Each one lights up once sliced and shows its pronunciation, word and key position.
+- **Jellies grow up**: every jelly grows with the number of times it has been sliced: it lights up at 1, opens its eyes and smiles at 3, puts on a little accessory (party hat, bow or flower) at 10 and gets a golden rim at 25. The Jelly Book shows the current form and how many more slices it needs; crossing a step shows a small "Grew up!" note during play. Group tabs earn up to three stars: all found, all dressed up, all golden.
+- **Learning progress** (parents only): inside the parent settings, a keyboard heat map shows how familiar each key is in Find It, or how often it has been sliced, and lists the keys that were recently missed. It uses local data only and never appears on the child's screens.
 - **Voice**: pre-generated clips in a girl's voice. In English mode everything is read in English; in Chinese mode letters are read by their English names while digits, symbols and prompts are read in Chinese.
 - **Parent settings**: the child's age, language, volume, background music, reduced motion, break reminders and more. Entering settings and leaving a round require a long press, so children do not trigger them by accident.
 - **Easy on the eyes**: dark background and no full-screen flashing; after a period of accumulated play, a break reminder appears at the end of a round.
@@ -148,13 +153,13 @@ Plain HTML5 Canvas and vanilla JavaScript, with zero dependencies and no build s
 - Everything on screen is drawn in code; the only image files are the app icons in `icons/`.
 - Sound effects and background music are synthesised live with Web Audio.
 - Speech plays the embedded voice clips first and falls back to the browser's `speechSynthesis` when a clip is missing.
-- A loading screen with a progress bar covers the first start: the voice clips (about 1 MB) are downloaded in the background with real progress, and the game falls back to the browser's voice if that download fails.
+- A loading screen with a progress bar covers the first start: the voice clips (about 1.2 MB) are downloaded in the background with real progress, and the game falls back to the browser's voice if that download fails.
 - Slicing is implemented as a character texture plus a convex clipping polygon; each cut splits the polygon in two.
 
 ```
 index.html          Entry point
 css/style.css       Interface styles
-js/data.js          Key table, key positions, palette, word list, Jelly Book groups
+js/data.js          Key table, key positions, palette, word list, Spell words, Jelly Book groups
 js/voice-data.js    Voice clips (generated; do not edit by hand)
 js/audio.js         Sound synthesis, speech, background music
 js/i18n.js          Interface strings in English and Chinese
@@ -183,7 +188,7 @@ Difficulty, speed, scoring, auto-launch frequency and the like all live in `js/c
 
 ### Debugging
 
-Append `?debug=1` to the URL to show frame rate, object count, swipe speed and the audio state, plus a "Test sound" button for diagnosing silent devices. In the console, `KG.test.start('easy')` starts a round directly (`baby`, `easy`, `normal`, `hard`, `find` or `auto`), and `KG.test.state()` returns the current state.
+Append `?debug=1` to the URL to show frame rate, object count, swipe speed and the audio state, plus a "Test sound" button for diagnosing silent devices. In the console, `KG.test.start('easy')` starts a round directly (`baby`, `easy`, `normal`, `hard`, `find`, `spell` or `auto`), and `KG.test.state()` returns the current state.
 
 ### Regenerating the voice clips
 

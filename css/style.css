@@ -101,7 +101,7 @@ canvas.jelly, canvas.dudu { display: block; pointer-events: none; }
 #btnCodex .badge { position: absolute; right: -10px; top: -10px; min-width: 34px; height: 34px; border-radius: 17px; background: #FF5C6C; color: #fff; font-size: 18px;
   display: flex; align-items: center; justify-content: center; padding: 0 6px; }
 #btnParent small { position: absolute; top: 66px; left: 0; width: 100%; text-align: center; font-size: 14px; color: #C9CDF2; }
-.card { position: absolute; top: 126px; width: 188px; height: 300px; border-radius: 32px; color: #1E2152; cursor: pointer; pointer-events: auto; text-align: center;
+.card { position: absolute; top: 126px; width: 164px; height: 300px; border-radius: 32px; color: #1E2152; cursor: pointer; pointer-events: auto; text-align: center;
   transition: transform .15s ease-out, opacity .2s linear; }
 .card:hover { transform: translateY(-6px) scale(1.06); }
 .card.last { animation: pulse103 1.8s ease-in-out infinite; }
@@ -429,3 +429,45 @@ canvas.jelly, canvas.dudu { display: block; pointer-events: none; }
 #pwBar .pw .em { position: absolute; left: 0; top: 0; width: 60px; line-height: 60px; text-align: center; font-size: 30px; }
 #result .newrow .pwgot { margin-left: 14px; padding: 0 14px; height: 36px; line-height: 36px; border-radius: 18px; background: #EDE6FF; color: #2B2D5C; font-size: 20px; white-space: nowrap; }
 #result .newrow span:first-child.pwgot { margin-left: 0; }
+
+/* ---- 第三期:七张模式卡、拼一拼结算、果冻长大、学习情况 ---- */
+.card .ico { font-size: 72px; }
+.card .name { font-size: 32px; }
+.card .i1, .card .i2 { font-size: 18px; gap: 3px; }
+.card .h { width: 23px; height: 21px; }
+#ui.en .card .name { font-size: 30px; }
+#ui.en .card .i1, #ui.en .card .i2 { font-size: 17px; }
+#ui.small .card .i1, #ui.small .card .i2 { font-size: 20px; }
+#ui.small.en .card .i1, #ui.small.en .card .i2 { font-size: 18px; }
+#ui.small .card .age { font-size: 21px; padding: 0 10px; }
+#ui.small.en .card .age { font-size: 19px; }
+#result .caps.words { top: 36px; gap: 14px; }
+#result .wcol { min-width: 76px; text-align: center; animation: popin .18s ease-out backwards; }
+#result .wcol .em { font-size: 42px; line-height: 50px; }
+#result .wcol .w { font-size: 22px; line-height: 26px; color: #2B2D5C; }
+#result .newrow .grown { margin-left: 10px; }
+#result .newrow span:first-child.grown { margin-left: 0; }
+#codex .tab .gs { position: absolute; left: 50%; top: -13px; transform: translateX(-50%); height: 22px; line-height: 22px; padding: 0 6px; border-radius: 11px; background: #1E2152; border: 2px solid #FFC531; font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
+#codex .tab .gs[data-n="0"] { display: none; }
+.ccard.gold { box-shadow: 0 4px 0 #D9A400, 0 0 0 3px #FFC531 inset; }
+#cdxDetail .form { position: absolute; left: 14px; top: 12px; height: 28px; line-height: 28px; padding: 0 12px; border-radius: 14px; background: #EDE6FF; color: #2B2D5C; font-size: 17px; white-space: nowrap; z-index: 1; }
+#cdxDetail .form.f4 { background: #FFC531; }
+#cdxDetail .cnt .grow { color: #2B2D5C; font-weight: 700; }
+#btnStats { position: absolute; left: 470px; top: 14px; height: 58px; line-height: 58px; padding: 0 20px; font-size: 22px; border-radius: 26px; white-space: nowrap; }
+#stats { left: 30px; top: 8px; width: 1220px; height: 704px; }
+#stats h2 { position: absolute; left: 100px; top: 22px; margin: 0; font-size: 34px; line-height: 48px; white-space: nowrap; }
+#statsClose { left: 20px; top: 16px; }
+.hseg { display: flex; gap: 8px; position: absolute; right: 36px; top: 22px; }
+.hseg span { height: 48px; min-width: 84px; padding: 0 18px; border-radius: 24px; background: #EDE6FF; color: #2B2D5C; font-size: 20px; line-height: 48px; text-align: center; cursor: pointer; pointer-events: auto; white-space: nowrap; }
+.hseg span.on { background: #4F5FE0; color: #fff; }
+#statsCv { position: absolute; left: 10px; top: 92px; width: 1200px; height: 310px; border-radius: 24px; background: #1E2152; }
+#statsLegend { position: absolute; left: 0; width: 100%; top: 418px; height: 40px; display: flex; justify-content: center; gap: 30px; font-size: 21px; color: #2B2D5C; }
+#statsLegend .lg { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+#statsLegend .lg i { width: 34px; height: 34px; border-radius: 9px; display: block; box-shadow: 0 0 0 2px #2B2D5C inset; }
+#statsRecent { position: absolute; left: 40px; right: 40px; top: 482px; height: 64px; display: flex; align-items: center; gap: 10px; font-size: 22px; }
+#statsRecent .lbl { margin-right: 10px; white-space: nowrap; }
+#statsRecent .none { color: #5C6090; font-weight: 400; }
+#statsRecent .keycap { width: 52px; height: 52px; border-radius: 12px; font-size: 30px; }
+#statsSum { position: absolute; left: 40px; top: 566px; font-size: 22px; color: #2B2D5C; white-space: nowrap; }
+#stats .note { position: absolute; left: 40px; top: 636px; font-size: 19px; color: #5C6090; font-weight: 400; }
+#ui.small #codex .tab .gs { top: auto; bottom: -12px; }

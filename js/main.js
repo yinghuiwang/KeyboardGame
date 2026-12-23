@@ -127,6 +127,7 @@
     if (U.now() < (app.escIgnoreUntil || 0)) return;      // 刚因退出全屏而暂停:同一次 Esc 不再把它恢复
     if (st === 'playing' || (st === 'ready' && G.running)) app.pause('esc');
     else if (st === 'paused') app.resume();
+    else if (st === 'settings' && ui.statsOpen && ui.statsOpen()) { snd.sfx('button'); ui.openStats(false); }   // 学习情况页:先退回设置
     else if (st === 'codex' || st === 'settings') { snd.sfx('button'); app.go('menu'); }
   };
   app.roundEnded = function (summary) {
@@ -254,8 +255,8 @@
 
   function drawReady(now) {
     var t = app.readyTotal - app.readyT, red = KG.reduced();
-    var text = KG.t(app.readyKind === 'resume' ? 'ready.resume' : (G.mode === 'find' ? 'ready.find' : (G.mode === 'auto' ? 'ready.auto' : 'ready.keys')));
-    var emoji = app.readyKind === 'resume' ? '' : (G.mode === 'find' ? '🔍' : (G.mode === 'auto' ? '☄️' : '⌨️'));
+    var text = KG.t(app.readyKind === 'resume' ? 'ready.resume' : (G.mode === 'find' ? 'ready.find' : (G.mode === 'spell' ? 'ready.spell' : (G.mode === 'auto' ? 'ready.auto' : 'ready.keys'))));
+    var emoji = app.readyKind === 'resume' ? '' : (G.mode === 'find' ? '🔍' : (G.mode === 'spell' ? '🧩' : (G.mode === 'auto' ? '☄️' : '⌨️')));
     var size = app.readyKind === 'resume' ? 72 : 52;
     var sc = (red || t >= 0.25) ? 1 : 0.6 + 0.4 * U.ease.outBack(t / 0.25);
     var a = Math.min(1, t / 0.12, app.readyT / 0.2);
@@ -398,10 +399,12 @@
         });
       }
       return {
-        screen: app.state, mode: G.mode, score: G.score, hearts: G.D.HEARTS > 0 && G.mode !== 'find' ? G.hearts : null,
+        screen: app.state, mode: G.mode, score: G.score, hearts: G.D.HEARTS > 0 && G.mode !== 'find' && G.mode !== 'spell' ? G.hearts : null,
         combo: G.combo, objects: objs, fragments: c.frags, particles: fx.count(), fps: app.fps,
         time: G.t, misses: G.misses, sliced: G.sliced, maxCombo: G.maxCombo, scale: view.s,
         find: G.find ? { index: G.find.idx, target: G.find.spec ? G.find.spec.id : null, code: G.find.spec ? G.find.spec.code : null, phase: G.find.phase, stars: G.find.stars } : null,
+        spell: G.spell ? { word: G.spell.word ? G.spell.word.w : null, wi: G.spell.wi, li: G.spell.li, total: G.spell.list.length, phase: G.spell.phase, stars: G.spell.stars, letters: G.spell.letters,
+          target: G.spell.spec ? G.spell.spec.id : null, code: G.spell.spec ? G.spell.spec.code : null, done: G.spell.done.map(function (w) { return w.w; }), print: G.spell.print } : null,
         diff: G.diff, autoThrows: G.autoCount || 0,
         level: G.lv ? { lv: G.lv.eff, scoreLv: G.lv.score, ease: G.lv.ease, top: G.lv.top, missRun: G.lv.missRun, hitRun: G.lv.hitRun, sprint: G.lv.sprint, phase: G.autoM.phase, left: G.autoM.left, wait: G.autoM.t, maxChars: G.D.MAX_CHARS } : null,
         litKeys: kb.litCodes(),
@@ -417,7 +420,7 @@
       };
     },
     start: function (mode) {
-      if (['baby', 'easy', 'normal', 'hard', 'find', 'auto'].indexOf(mode) < 0) mode = 'easy';
+      if (['baby', 'easy', 'normal', 'hard', 'find', 'auto', 'spell'].indexOf(mode) < 0) mode = 'easy';
       app.unlock();
       app.startMode(mode, true);
       return true;

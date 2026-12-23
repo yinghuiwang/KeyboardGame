@@ -33,7 +33,7 @@
       lastDiff: 'baby',          // 上次玩的四档难度(找一找据此选物理档)
       codex: {},
       ageHint: null,             // 按上次玩的模式推断出的年龄档(宝宝→2-3,简单/找一找→4-5,普通/挑战→6-7);全新存档为 null → 4-5
-      best: { easy: 0, normal: 0, hard: 0, findStars: 0, auto: 0, findV: 2 },   // findStars:找一找"自己找到的"徽记最多的一局(findV 2;旧口径的星数不沿用)
+      best: { easy: 0, normal: 0, hard: 0, findStars: 0, auto: 0, spellStars: 0, findV: 2 },   // spellStars:拼一拼自己找到的字母徽记最多的一局;findStars:找一找"自己找到的"徽记最多的一局(findV 2;旧口径的星数不沿用)
       fam: {},                   // 熟悉度 {id: 1–3}(0 不存),只在找一找里更新
       findRecent: [],            // 最近在找一找里答错过的(最多 6 个)
       first: true                // 是否首次打开(全屏气泡只出一次)
@@ -44,7 +44,7 @@
     lang: ['zh', 'en'], findPool: ['letters', 'digits', 'alnum', 'all'], age: ['2-3', '4-5', '6-7'],
     restMinutes: [10, 15, 20, 0], kbStyle: ['auto', 'mac', 'win'], reduceMotion: ['auto', 'on', 'off']
   };
-  var MODES = ['baby', 'easy', 'normal', 'hard', 'find', 'auto'];
+  var MODES = ['baby', 'easy', 'normal', 'hard', 'find', 'auto', 'spell'];
   var AGES = ['2-3', '4-5', '6-7'];
   function ageOfMode(m) { return m === 'baby' ? '2-3' : ((m === 'normal' || m === 'hard') ? '6-7' : (m === 'easy' || m === 'find' ? '4-5' : null)); }
 
@@ -72,7 +72,7 @@
     if (s.langSet === true && (s.lang === 'en' || s.lang === 'zh')) { ds.lang = s.lang; ds.langSet = true; }
     else { ds.lang = browserLang(); ds.langSet = false; }
     if (MODES.indexOf(raw.lastMode) >= 0) d.lastMode = raw.lastMode;
-    if (MODES.indexOf(raw.lastDiff) >= 0 && raw.lastDiff !== 'find' && raw.lastDiff !== 'auto') d.lastDiff = raw.lastDiff;
+    if (MODES.indexOf(raw.lastDiff) >= 0 && raw.lastDiff !== 'find' && raw.lastDiff !== 'auto' && raw.lastDiff !== 'spell') d.lastDiff = raw.lastDiff;
     d.codex = counts(raw.codex);
     // 熟悉度:旧存档没有;旧的 findWrong(答错次数)不再使用,答错过的先放进"最近答错"
     var fam = counts(raw.fam), fk;
@@ -81,9 +81,9 @@
     else if (raw.findWrong && typeof raw.findWrong === 'object') d.findRecent = Object.keys(counts(raw.findWrong)).slice(-6);
     // 年龄档的推断值:旧存档按上次玩的模式(自动抛看上次的四档难度)
     if (AGES.indexOf(raw.ageHint) >= 0) d.ageHint = raw.ageHint;
-    else if (MODES.indexOf(raw.lastMode) >= 0) d.ageHint = ageOfMode(raw.lastMode === 'auto' ? d.lastDiff : raw.lastMode);
+    else if (MODES.indexOf(raw.lastMode) >= 0) d.ageHint = ageOfMode((raw.lastMode === 'auto' || raw.lastMode === 'spell') ? d.lastDiff : raw.lastMode);
     var b = (raw.best && typeof raw.best === 'object') ? raw.best : {};
-    ['easy', 'normal', 'hard', 'findStars', 'auto'].forEach(function (k) { d.best[k] = Math.floor(num(b[k], 0, 0, 1e9)); });   // 旧存档没有 auto:按 0
+    ['easy', 'normal', 'hard', 'findStars', 'auto', 'spellStars'].forEach(function (k) { d.best[k] = Math.floor(num(b[k], 0, 0, 1e9)); });   // 旧存档没有 auto:按 0
     if (b.findV !== 2) d.best.findStars = 0;      // 旧口径(每题 1–3 星,满分 30)和新口径(徽记数)不可比:旧纪录不沿用
     d.first = raw.first === true;
     if (raw.first === undefined) d.first = false;
@@ -119,7 +119,7 @@
     clearProgress: function () {
       var d = store.data;
       d.codex = {}; d.fam = {}; d.findRecent = [];
-      d.best = { easy: 0, normal: 0, hard: 0, findStars: 0, auto: 0, findV: 2 };
+      d.best = { easy: 0, normal: 0, hard: 0, findStars: 0, auto: 0, spellStars: 0, findV: 2 };
       store.save();
     }
   };

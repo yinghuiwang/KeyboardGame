@@ -145,7 +145,7 @@
     return SP.font(20 * k, 'sym');
   }
 
-  /* o: {alpha, target:[codes], targetArrow:bool, dim:bool, guide:code, sweep:0..1|null, reduce:bool} */
+  /* o: {alpha, target:[codes], targetArrow:bool, dim:bool, guide:code, sweep:0..1|null, reduce:bool, heat:{code:{c,t}}, full:bool} */
   kb.draw = function (ctx, now, o) {
     o = o || {};
     var K = KG.KEYS || {}, KB = KG.KEYBOARD || {};
@@ -154,7 +154,7 @@
     ctx.save();
     ctx.globalAlpha = o.alpha === undefined ? 1 : o.alpha;
     var baseAlpha = ctx.globalAlpha;
-    if (kb.compact) { drawCompact(ctx, now, o, baseAlpha); ctx.restore(); return; }
+    if (kb.compact && !o.full) { drawCompact(ctx, now, o, baseAlpha); ctx.restore(); return; }   // o.full:家长区热力图总是画完整键盘
     [main, arrows].forEach(function (p) {
       U.rr(ctx, p.x, p.y, p.w, p.h, 24);
       ctx.fillStyle = C.kbPanel; ctx.fill();
@@ -230,6 +230,7 @@
     var r = key.rect, col = I.colorOf(key), code = key.code;
     var s = st[code];
     if (s && now >= s.until) { delete st[code]; s = null; }
+    if (o.heat) s = null;                              // 热力图:不显示按下状态
     var throwable = !!key.throws || key.special === 'shiftTap';
     var face = throwable ? C.keyFace : C.keyFaceMod;
     var thick = throwable ? C.keyThick : C.keyThickMod;
@@ -262,6 +263,10 @@
     if (key.pageKey) { face = C.keyModDown; txtCol = '#FFFFFF'; topLine = false; }          // 翻页键:醒目的实心底
     if (kb.sticky && key.special === 'shiftTap' && !s) { face = col.main; txtCol = C.ink; glow = col.light; topLine = false; }   // 上档粘滞:Shift 一直亮着
     if (isTarget) { face = col.main; txtCol = C.ink; topLine = false; }
+    if (o.heat) {                                      // 家长区热力图:键面按档位上色,不参与的键保持灰底
+      var hc = o.heat[code]; topLine = false; glow = null;
+      face = hc ? hc.c : C.keyFaceMod; txtCol = hc ? hc.t : C.keyTextMod; thick = hc ? U.mix(hc.c, '#000000', 0.4) : C.keyThickMod;
+    }
     var rad = key.big ? 16 : 10;
     ctx.save();
     ctx.globalAlpha = baseAlpha * ((o.dim && !isTarget) ? 0.55 : 1) * ((o.only && !o.only[code] && !key.pageKey && !isTarget) ? CFG.FIND.DIM_ALPHA : 1);   // only:找一找 2–3 岁档把非题库键压暗

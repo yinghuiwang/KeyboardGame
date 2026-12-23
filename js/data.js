@@ -474,6 +474,22 @@
     '9': { emoji: '🍪', en: 'nine', zh: '九', count: 9 }
   };
 
+  /* ───────────────────────── 拼一拼的短词表(01 第 4.5b 节) ─────────────────────────
+   * 3–4 个字母、常见、具体、能用一个 emoji 表示;每个词里没有重复的字母(不会撞同键冷却)。
+   * w 大写单词;zh 中文释义;emoji 提示图。3 个字母的排在前面(2–3 岁档只用它们)。 */
+  KG.SPELL_WORDS = [
+    { w: 'CAT', emoji: '🐱', zh: '猫' }, { w: 'DOG', emoji: '🐶', zh: '狗' }, { w: 'SUN', emoji: '🌞', zh: '太阳' },
+    { w: 'BUS', emoji: '🚌', zh: '公交车' }, { w: 'CAR', emoji: '🚗', zh: '汽车' }, { w: 'PIG', emoji: '🐷', zh: '猪' },
+    { w: 'COW', emoji: '🐮', zh: '奶牛' }, { w: 'FOX', emoji: '🦊', zh: '狐狸' }, { w: 'HAT', emoji: '🎩', zh: '帽子' },
+    { w: 'BOX', emoji: '📦', zh: '盒子' }, { w: 'KEY', emoji: '🔑', zh: '钥匙' }, { w: 'BAT', emoji: '🦇', zh: '蝙蝠' },
+    { w: 'ANT', emoji: '🐜', zh: '蚂蚁' }, { w: 'OWL', emoji: '🦉', zh: '猫头鹰' }, { w: 'CUP', emoji: '🥤', zh: '杯子' },
+    { w: 'FISH', emoji: '🐟', zh: '鱼' }, { w: 'DUCK', emoji: '🦆', zh: '鸭子' }, { w: 'FROG', emoji: '🐸', zh: '青蛙' },
+    { w: 'STAR', emoji: '⭐', zh: '星星' }, { w: 'MILK', emoji: '🥛', zh: '牛奶' }, { w: 'CAKE', emoji: '🎂', zh: '蛋糕' },
+    { w: 'BIRD', emoji: '🐦', zh: '小鸟' }, { w: 'LION', emoji: '🦁', zh: '狮子' }, { w: 'BEAR', emoji: '🐻', zh: '熊' },
+    { w: 'SHIP', emoji: '🚢', zh: '轮船' }, { w: 'CORN', emoji: '🌽', zh: '玉米' }, { w: 'DRUM', emoji: '🥁', zh: '鼓' },
+    { w: 'BOAT', emoji: '⛵', zh: '小船' }
+  ];
+
   /* ───────────────────────── 图鉴(01 第 2.7、4.6 节;02 第 4.9 节) ───────────────────────── */
 
   KG.COLLECTION = [

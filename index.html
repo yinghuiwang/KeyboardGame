@@ -54,7 +54,7 @@ background:linear-gradient(#171A45,#262262 60%,#3A2E72);color:#fff;font-family:"
   el.querySelector('.t').textContent = zh ? '字母果冻星' : 'Jelly Letters';
   var meta = document.querySelector('meta[name="kg-voice"]');
   var src = meta && meta.getAttribute('content');
-  var VOICE_BYTES = 1150000;          // 语音文件的大致字节数,服务器不给总长度时用来估算进度
+  var VOICE_BYTES = 1254000;          // 语音文件的大致字节数,服务器不给总长度时用来估算进度
   var VW = src ? 0.85 : 0;            // 语音在总进度里的占比
   var sPart = 0, vPart = src ? 0 : 1, sDone = false, vDone = !src, shown = 0, creepAt = 0;
   var L = window.KGLoad = { finished: false, s: function (f) { sPart = Math.max(sPart, f); if (f >= 1) { sDone = true; check(); } } };

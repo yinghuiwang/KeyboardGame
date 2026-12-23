@@ -118,15 +118,17 @@
         AUTO_MIN_AIR: 5.1,      // 自动抛滞空不低于宝宝档 MIN_AIR
         SPRINT: false,          // 不要"最后冲刺"(安静结束)
         FIND_COUNT: 5,          // 找一找每局题数
+        SPELL_COUNT: 3, SPELL_MAX_LEN: 3, SPELL_PRINT: true,   // 拼一拼:3 个词、只出 3 个字母的词、盘子上印字母(全程闪键见 HINT_NOW)
         HINT_NOW: true,         // 找一找:一出题目标键就闪烁
         FIND_DIM: true          // 找一找:把非题库键压暗
       },
       '4-5': {
         KINDS: 'common',        // 字母、数字 + 一小组常见符号;功能键不出
         EXTRA: ['!', '?', '+', '-', '=', '.', ','], OTHER_P: 0.1,
-        AUTO_TOP: 4, SPRINT: false, FIND_COUNT: 8
+        AUTO_TOP: 4, SPRINT: false, FIND_COUNT: 8,
+        SPELL_COUNT: 5, SPELL_PRINT: true
       },
-      '6-7': { KINDS: 'all', AUTO_TOP: 8, SPRINT: true, FIND_COUNT: 10 }
+      '6-7': { KINDS: 'all', AUTO_TOP: 8, SPRINT: true, FIND_COUNT: 10, SPELL_COUNT: 5, SPELL_PRINT: false }   // 6–7 岁:盘子上不印字母
     },
     /* 隐形间隔重复(只在找一找里更新熟悉度 fam 0–3;对孩子不可见) */
     SRS: {
@@ -276,6 +278,51 @@
       ROW_ALPHA: 0.16,          // 行提示的亮度(缓慢呼吸 ±0.05,周期 2.4 秒)
       DIM_ALPHA: 0.4,           // 2–3 岁档:非题库键的透明度
       BONUS: 30, SELF_BONUS: 20 // 每题完成的内部得分;闪烁前自己找到的再加(找一找不显示分数)
+    },
+    /* 拼一拼:看 emoji 拼 3–4 个字母的短词(词表 KG.SPELL_WORDS);状态机和提示照搬找一找(逐级提示用 FIND.HINT_ROW / HINT_BLINK) */
+    SPELL: {
+      COUNT: 5,                 // 每局词数的默认值;实际按年龄档 AGE[..].SPELL_COUNT(3 / 5 / 5)
+      MAX_CHARS: 2, COMBO_WINDOW: 2.0, WRONG_GAP: 1.0, DROPS_TO_BABY: 2,
+      LETTER_GAP: 0.35,         // 一个字母进盘子后,隔这么久轮到下一个字母
+      WORD_GAP: 1.3,            // 一个词结束到下一个词
+      FLY: 0.45,                // 切开后那一半飞进盘子的时长(秒)
+      JOIN: 0.8,                // 拼完:盘子里的字母弹一下、合成奖励果冻前的时长
+      BONUS_SIZE: 190,          // 奖励果冻(大号 emoji)的尺寸
+      BONUS_AIR: 4.6,           // 奖励果冻的滞空(秒)
+      BONUS_POINTS: 30,         // 切开奖励果冻的加分(拼一拼不显示分数)
+      LETTER_POINTS: 10, SELF_POINTS: 10,
+      CONFETTI: 26,             // 切开奖励果冻撒的纸屑(减弱动效 10)
+      PLATE: { W: 62, GAP: 12, Y: 128, EMOJI: 60, LETTER: 40 }   // 上方的 emoji 和一排盘子(lu)
+    },
+    /* 果冻长大:按图鉴里的累计切中次数分形态。1 点亮;3 睁眼微笑;10 戴小配饰;25 金边 */
+    GROW: {
+      STEPS: [1, 3, 10, 25],
+      PICK_P: 0.2,              // 自动选字:范围内全部点亮后,这个概率改选"离下一形态最近"的字符
+      GOLD: '#FFC531',          // 金边颜色
+      ACC_K: 0.26               // 配饰大小 = 字符尺寸 × 0.26
+    },
+    /* 专属切开效果(整字符第一刀;字母保持原样) */
+    SPECIAL: {
+      DIGIT_STAR_R: [13, 17], DIGIT_STAR_V: [150, 260], DIGIT_LIFE: [0.7, 1.0],   // 数字 N:额外喷 N 颗大四角星
+      ZERO_RING: { R: 70, DUR: 0.45 },                                            // 0:一个空心圈
+      ARROW: { N: 16, SPREAD: 30, V: [200, 420] },                                 // 方向键:果汁朝箭头方向 ±30°
+      SPACE: { N: 20, SPREAD: 7, V: [220, 520] },                                  // 空格:沿水平向两边喷一条宽带
+      ENTER: { R: 80, DIP: 26, DUR: 0.6, FLAT: 0.32 }                              // 回车:一圈扁波纹先下沉再弹起
+    },
+    /* 闪亮果冻:手动和自动抛出都有小概率(找一找、拼一拼不出) */
+    SHINY: {
+      P: 0.04,
+      ORBIT_N: 4, ORBIT_R: 0.62, ORBIT_PERIOD: 2.4, STAR_R: 11,    // 4 颗小四角星绕字公转(半径 = 尺寸 × 0.62;2.4 秒一圈)
+      DUST_EVERY: 0.12,         // 每隔这么久掉一粒星尘
+      JUICE_K: 1.5,             // 切开时果汁 ×1.5
+      GOLD_STARS: 12,           // 12 颗金星
+      BONUS: 20,                // 加分(吃双倍星)
+      COLOR: '#FFD166'
+    },
+    /* 家长区"学习情况":键盘热力图的 4 档颜色(从浅到深) */
+    HEAT: {
+      COLORS: ['#3A4080', '#6C8FD8', '#63C7B2', '#FFD166'],
+      COUNT_STEPS: [1, 3, 10]          // "切中次数"视图的分档:0 次 / 1–2 次 / 3–9 次 / 10 次以上
     },
     IDLE: { FIRST: 10, REPEAT: 20, MAX: 3, BLINK: 3 },
     REST: { SECONDS: 20, AWAY_RESET: 300 },

@@ -416,6 +416,17 @@
       bell(v, N.G5, t, 0.002, 0.5, 0.20);
       bell(v, N.C6, t + 0.11, 0.002, 0.5, 0.20);
     },
+    grow: function (v, t) {                        // 果冻长大(跨过形态阈值):三音上行 C5→E5→G5(基音 + 八度泛音,最高 1568Hz)
+      [[N.C5, 0, 0.3, 0.14], [N.E5, 0.1, 0.3, 0.14], [N.G5, 0.2, 0.55, 0.16]].forEach(function (n) {
+        tone(v, 'sine', n[0], t + n[1], 0.002, n[2], n[3]);
+        tone(v, 'sine', n[0] * 2, t + n[1], 0.002, n[2], n[3] * 0.3);
+      });
+    },
+    shiny: function (v, t) {                       // 切开闪亮果冻:高八度的两音(纯正弦,不带泛音,最高 1760Hz)
+      tone(v, 'sine', N.G6, t, 0.002, 0.3, 0.13);
+      tone(v, 'sine', 1760, t + 0.09, 0.002, 0.5, 0.13);
+      tone(v, 'sine', N.C6, t + 0.09, 0.002, 0.5, 0.04);
+    },
     clean: function (v, t) {                       // "吃干净了":一个字符的碎片全部化粉,两音钟琴 G5→C6
       bell(v, N.G5, t, 0.002, 0.35, 0.12);
       bell(v, N.C6, t + 0.09, 0.002, 0.5, 0.12);
@@ -513,7 +524,7 @@
     slice: 0.045, powder: 0.08, wrong: 0.15,
     launch: 0.03, combo: 0.045, hover: 0.05, button: 0.03, tick: 0.04, star: 0.03,
     miss: 0.08, word: 0.06, crit: 0.2, bomb: 0.1, heartLoss: 0.2, collect: 0.08,
-    item: 0.3, itemGet: 0.15, levelUp: 0.5, clean: 0.25, shield: 0.2, itemEnd: 0.3
+    item: 0.3, itemGet: 0.15, levelUp: 0.5, clean: 0.25, shield: 0.2, itemEnd: 0.3, grow: 0.3, shiny: 0.15
   };
   var lastPlayed = {};
 

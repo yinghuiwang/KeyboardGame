@@ -118,8 +118,10 @@
   }
 
   /* 画一张果冻贴图。返回 {canvas, ox, oy, w, h, scale, S, box, baseR, mask, poly()} —— 坐标单位 lu,原点为字形中心 */
-  function build(spec, S, scale) {
-    var L = layout(spec, S), b = L.box, col = spec.color;
+  /* opt(果冻长大的形态):{ acc: 'hat'|'bow'|'flower'|null 小配饰, gold: 金边, face: 眼睛和微笑(只在图鉴里用) } */
+  function build(spec, S, scale, opt) {
+    opt = opt || {};
+    var L = layout(spec, S), b = L.box, col = spec.color, edge = opt.gold ? CFG.GROW.GOLD : '#FFFDF5';
     var pad = S * 0.2, padB = S * 0.28;
     var ox = b.x0 - pad, oy = b.y0 - pad;
     var w = (b.x1 - b.x0) + pad * 2, h = (b.y1 - b.y0) + pad + padB;
@@ -145,15 +147,19 @@
     ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.beginPath(); ctx.arc(b.x0 + bw * 0.24, b.y0 + bh * 0.15, S * 0.035, 0, Math.PI * 2); ctx.fill();
-    // 4 白色外描边
+    // 3b 小配饰(形态 3 起):坐在字形顶上,不盖住笔画的主体
+    ctx.globalCompositeOperation = 'source-over';
+    if (opt.acc) drawAccessory(ctx, cv, opt.acc, S, scale, ox, oy, b, edge);
+    // 4 白色外描边(形态 4:金边)
     ctx.globalCompositeOperation = 'destination-over';
-    paint(ctx, L.parts, 0, 0, '#FFFDF5', S * 0.14, false);
-    paint(ctx, L.parts, 0, S * 0.045, '#FFFDF5', S * 0.14, false);
+    paint(ctx, L.parts, 0, 0, edge, S * 0.14, false);
+    paint(ctx, L.parts, 0, S * 0.045, edge, S * 0.14, false);
     // 5 投影
     ctx.shadowColor = 'rgba(10,12,40,0.40)'; ctx.shadowBlur = S * 0.06 * scale;
     paint(ctx, L.parts, 0, S * 0.09, 'rgba(10,12,40,0.40)', S * 0.14, false);
     ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
     ctx.globalCompositeOperation = 'source-over';
+    if (opt.face) drawFace(ctx, S, b, col);
 
     var tex = {
       canvas: cv, body: null, L: L, ox: ox, oy: oy, w: w, h: h, scale: scale, S: S, box: b, color: col,
@@ -161,6 +167,80 @@
       mask: null
     };
     return tex;
+  }
+
+  /* 字形在若干列上最靠上的不透明像素(lu);取不到的是 null。整张只读回一次(多次读回会让浏览器把画布转成软件渲染) */
+  function inkTops(ctx, cv, scale, ox, oy, xs) {
+    var out = xs.map(function () { return null; });
+    try {
+      var d = ctx.getImageData(0, 0, cv.width, cv.height).data, w = cv.width, h = cv.height;
+      xs.forEach(function (x, k) {
+        var px = Math.round((x - ox) * scale);
+        if (px < 0 || px >= w) return;
+        for (var i = 0; i < h; i++) if (d[(i * w + px) * 4 + 3] > 128) { out[k] = oy + i / scale; return; }
+      });
+    } catch (e) { /* ignore */ }
+    return out;
+  }
+  /* 小配饰:派对帽 / 蝴蝶结 / 小花。放在字形顶部有笔画的地方(右、中、左三处里最高的一处),只压住一点点边 */
+  function drawAccessory(ctx, cv, kind, S, scale, ox, oy, b, edge) {
+    var bw = b.x1 - b.x0, a = Math.max(9, S * CFG.GROW.ACC_K), best = null, cand = [0.72, 0.5, 0.28], i;
+    var tops = inkTops(ctx, cv, scale, ox, oy, cand.map(function (c) { return b.x0 + bw * c; }));
+    for (i = 0; i < cand.length; i++) {
+      var x = b.x0 + bw * cand[i], y = tops[i];
+      if (y !== null && (!best || y < best.y - S * 0.04)) best = { x: x, y: y };
+    }
+    if (!best) best = { x: b.x0 + bw * 0.7, y: b.y0 };
+    var cx = best.x, base = Math.max(best.y + a * 0.22, b.y0 - S * 0.2 + a + S * 0.03), lw = Math.max(1.5, S * 0.028);
+    ctx.save();
+    ctx.translate(cx, base); ctx.rotate(12 * DEG);
+    ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = edge;
+    if (kind === 'hat') {
+      ctx.beginPath(); ctx.moveTo(-a * 0.42, 0); ctx.lineTo(0, -a * 0.92); ctx.lineTo(a * 0.42, 0); ctx.closePath();
+      ctx.stroke(); ctx.fillStyle = '#FF7EC0'; ctx.fill();
+      ctx.save(); ctx.clip(); ctx.strokeStyle = '#FFE9A8'; ctx.lineWidth = a * 0.12;
+      ctx.beginPath(); ctx.moveTo(-a * 0.5, -a * 0.28); ctx.lineTo(a * 0.5, -a * 0.44); ctx.moveTo(-a * 0.5, -a * 0.6); ctx.lineTo(a * 0.5, -a * 0.76); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.arc(0, -a * 0.92, a * 0.15, 0, Math.PI * 2); ctx.strokeStyle = edge; ctx.lineWidth = lw; ctx.stroke(); ctx.fillStyle = '#FFE066'; ctx.fill();
+    } else if (kind === 'bow') {
+      ctx.translate(0, -a * 0.36);
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(-a * 0.5, -a * 0.32); ctx.lineTo(-a * 0.5, a * 0.32); ctx.closePath();
+      ctx.moveTo(0, 0); ctx.lineTo(a * 0.5, -a * 0.32); ctx.lineTo(a * 0.5, a * 0.32); ctx.closePath();
+      ctx.stroke(); ctx.fillStyle = '#FF5C8A'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, a * 0.15, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#FFB3CB'; ctx.fill();
+    } else {
+      ctx.translate(0, -a * 0.4);
+      ctx.beginPath();
+      for (var p = 0; p < 5; p++) { var an = p * Math.PI * 2 / 5 - Math.PI / 2; ctx.moveTo(Math.cos(an) * a * 0.26 + a * 0.2, Math.sin(an) * a * 0.26); ctx.arc(Math.cos(an) * a * 0.26, Math.sin(an) * a * 0.26, a * 0.2, 0, Math.PI * 2); }
+      ctx.stroke(); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, a * 0.17, 0, Math.PI * 2); ctx.fillStyle = '#FFC531'; ctx.fill();
+    }
+    ctx.restore();
+  }
+  /* 眼睛和微笑(形态 2 起,只在图鉴里):画在字形下方探出来的一张小脸上,不压在笔画上,不影响认字 */
+  function drawFace(ctx, S, b, col) {
+    var cx = (b.x0 + b.x1) / 2, w = S * 0.4, h = S * 0.22, cy = b.y1 + S * 0.05 + h / 2, e = S * 0.032;
+    ctx.save();
+    U.rr(ctx, cx - w / 2, cy - h / 2, w, h, h / 2);
+    ctx.fillStyle = col.light; ctx.fill();
+    ctx.lineWidth = Math.max(1, S * 0.022); ctx.strokeStyle = '#FFFDF5'; ctx.stroke();
+    ctx.fillStyle = '#1E2152';
+    ctx.beginPath(); ctx.arc(cx - w * 0.22, cy - h * 0.1, e, 0, Math.PI * 2); ctx.arc(cx + w * 0.22, cy - h * 0.1, e, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1E2152'; ctx.lineWidth = Math.max(1, S * 0.022); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(cx, cy - h * 0.06, w * 0.13, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.restore();
+  }
+  SP.ACC = ['hat', 'bow', 'flower'];
+  /* 这个字符戴哪一种配饰:按 id 固定 */
+  SP.accOf = function (id) {
+    var h = 0, s = String(id);
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973;
+    return SP.ACC[h % SP.ACC.length];
+  };
+  /* 形态 → 贴图选项。局内贴图不画脸(眼睛会和笔画抢视线),只体现配饰和金边;图鉴里(face = true)才画脸 */
+  function formOpt(spec, form, face) {
+    form = form | 0;
+    return { acc: form >= 3 ? SP.accOf(spec.id) : null, gold: form >= 4, face: !!face && form >= 2 };
   }
 
   /* 果冻"果肉"掩码(只含厚度层与表面层):碎片截面只画在这上面。首次烘焙时才生成 */
@@ -221,11 +301,13 @@
     if (tex.body) { tex.body.width = 0; tex.body.height = 0; tex.body = null; }
     tex.mask = null;
   }
-  SP.get = function (spec, S) {
-    var key = spec.id + '|' + S + '|' + spec.color.main + '|' + (spec.sub || ''), now = U.now();
+  /* form:果冻长大的形态(0–4)。局内只有"没配饰 / 有配饰 / 配饰加金边"三种贴图,缓存键只分这三档 */
+  SP.get = function (spec, S, form) {
+    var fo = formOpt(spec, form, false), fk = fo.gold ? 'g4' : (fo.acc ? 'g3' : '');
+    var key = spec.id + '|' + S + '|' + spec.color.main + '|' + (spec.sub || '') + '|' + fk, now = U.now();
     var tex = cache[key];
     if (!tex) {
-      tex = cache[key] = build(spec, S, CFG.TEX_SCALE);
+      tex = cache[key] = spec.emoji ? buildEmoji(spec, S, CFG.TEX_SCALE) : build(spec, S, CFG.TEX_SCALE, fo);
       cacheN++;
     }
     tex.used = now;
@@ -245,14 +327,41 @@
   };
 
   /* 给界面用的独立 canvas 元素(每处一份),CSS 尺寸按 lu */
-  SP.uiCanvas = function (spec, S) {
-    var tex = build(spec, S, 2);
+  SP.uiCanvas = function (spec, S, form) {
+    var tex = build(spec, S, 2, formOpt(spec, form, true));
     var cv = tex.canvas;
     cv.style.width = tex.w + 'px'; cv.style.height = tex.h + 'px';
     cv.className = 'jelly';
     cv._tex = tex;
     return cv;
   };
+
+  /* 拼一拼的奖励果冻:一个大号 emoji 贴纸(白色外描边)。和字符贴图同一套字段,可以照常切开 */
+  function buildEmoji(spec, S, scale) {
+    var fs = S * 0.8, half = fs * 0.62, pad = S * 0.12, w = (half + pad) * 2, h = w, ox = -w / 2, oy = -h / 2;
+    var font = '400 ' + fs + 'px ' + SP.EMOJI, by = fs * 0.35;
+    var cv = document.createElement('canvas');
+    cv.width = Math.max(2, Math.ceil(w * scale)); cv.height = Math.max(2, Math.ceil(h * scale));
+    var ctx = cv.getContext('2d');
+    var sil = document.createElement('canvas'); sil.width = cv.width; sil.height = cv.height;
+    var sx = sil.getContext('2d');
+    sx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
+    sx.textAlign = 'center'; sx.textBaseline = 'alphabetic'; sx.font = font;
+    sx.fillText(spec.char, 0, by);
+    sx.globalCompositeOperation = 'source-in'; sx.setTransform(1, 0, 0, 1, 0, 0);
+    sx.fillStyle = '#FFFDF5'; sx.fillRect(0, 0, sil.width, sil.height);
+    var r = S * 0.055 * scale;
+    for (var i = 0; i < 16; i++) ctx.drawImage(sil, Math.cos(i * Math.PI / 8) * r, Math.sin(i * Math.PI / 8) * r);
+    ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.font = font;
+    ctx.fillText(spec.char, 0, by);
+    sil.width = 0; sil.height = 0;
+    var b = { x0: -half, y0: -half, x1: half, y1: half };
+    return {
+      canvas: cv, body: null, L: { parts: [{ t: spec.char, f: font, x: 0, y: by, k: 1 }], box: b }, ox: ox, oy: oy, w: w, h: h, scale: scale, S: S, box: b,
+      color: spec.color, baseR: Math.max(half * 1.1, S * CFG.CUT.MIN_HIT_K), mask: null
+    };
+  }
 
   var scratch = null, sctx = null;
   /* 碎片烘焙:裁出自己的小贴图,并沿刀口画果肉带和反光线(只画在有果冻的像素上) */

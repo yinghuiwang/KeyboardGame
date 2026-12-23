@@ -56,9 +56,22 @@
       add({ x: x, y: y, vx: Math.cos(base) * v, vy: Math.sin(base) * v, gk: 1, life: U.rand(0.4, 0.65), r: U.rand(3, 7), color: r < 0.6 ? col.main : (r < 0.9 ? col.light : C.cream), shape: 'c' });
     }
   };
-  fx.stars = function (x, y, count, colors, v0, v1, R0, R1, life0, life1, gk, spin) {
+  /* 朝一个方向喷的果汁(方向键、空格的专属切开效果):ang 弧度,spread 度 */
+  fx.juiceDir = function (x, y, ang, spread, count, col, v0, v1) {
+    var n = budget(fx.n(count));
+    for (var i = 0; i < n; i++) {
+      var a = ang + U.rand(-spread, spread) * DEG, v = U.rand(v0, v1), r = Math.random();
+      add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0.6, life: U.rand(0.45, 0.7), r: U.rand(3, 7), color: r < 0.6 ? col.main : (r < 0.9 ? col.light : C.cream), shape: 'c' });
+    }
+  };
+  /* 回车的小波纹:一圈扁椭圆向外扩,先往下沉 dip 再弹回(减弱动效时不沉不弹) */
+  fx.ripple = function (x, y, R, dip, dur, color, flat) {
+    rings.push({ x: x, y: y, age: 0, dur: dur, R: R, color: color, lw: 7, a: 0.9, dip: KG.reduced() ? 0 : dip, flat: flat || 0.32 });
+    if (rings.length > 8) rings.shift();
+  };
+  fx.stars = function (x, y, count, colors, v0, v1, R0, R1, life0, life1, gk, spin, exact) {
     if (count <= 0) return;
-    var n = budget(count);
+    var n = exact ? count : budget(count);                // exact:数量有含义(数字 N 喷 N 颗),不按余量削减
     for (var i = 0; i < n; i++) {
       var a = U.rand(0, Math.PI * 2), v = U.rand(v0, v1);
       add({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: gk, life: U.rand(life0, life1), r: U.rand(R0, R1), color: typeof colors === 'string' ? colors : U.pick(colors), shape: 's', rot: U.rand(0, 6), vr: (spin || 180) * DEG });
@@ -101,7 +114,8 @@
     rings.push({ x: x, y: y, age: 0, dur: dur || 0.4, R: R || 320, color: color || '#D7CBFF', lw: lw || 8, a: alpha || 0 });   // a > 0:起始透明度,按时间线性淡出(小气浪用,看得清)
     if (rings.length > 8) rings.shift();
   };
-  fx.debugRings = function () { return rings.map(function (r) { return { x: r.x, y: r.y, R: r.R, dur: r.dur, color: r.color, age: r.age }; }); };
+  fx.debugRings = function () { return rings.map(function (r) { return { x: r.x, y: r.y, R: r.R, dur: r.dur, color: r.color, age: r.age, dip: r.dip, flat: r.flat }; }); };
+  fx.debugParts = function () { return P.map(function (p) { return { vx: p.vx, vy: p.vy, shape: p.shape, r: p.r, color: p.color, age: p.age }; }); };
   /* "吃干净了":一圈该字符主色的四角星向外散开 + 一个小号字符上飘淡出 */
   fx.clean = function (x, y, spec) {
     var K = CFG.JUICE.CLEAN, n = budget(fx.n(K.STARS, K.STARS_REDUCED)), ph = U.rand(0, Math.PI * 2);
@@ -378,6 +392,11 @@
     for (i = 0; i < rings.length; i++) {
       var rg = rings[i]; t = U.ease.outCubic(rg.age / rg.dur);
       ctx.globalAlpha = rg.a ? rg.a * (1 - rg.age / rg.dur) : 0.5 * (1 - t); ctx.lineWidth = rg.lw - (rg.lw - 2) * t; ctx.strokeStyle = rg.color;
+      if (rg.flat) {                              // 扁波纹:前 35% 下沉,之后带一点回弹地升回原位上方
+        var q = rg.age / rg.dur, dy = q < 0.35 ? rg.dip * U.ease.outCubic(q / 0.35) : rg.dip * (1 - 1.35 * U.ease.outCubic((q - 0.35) / 0.65));
+        ctx.beginPath(); ctx.ellipse(rg.x, rg.y + dy, Math.max(1, rg.R * t), Math.max(1, rg.R * t * rg.flat), 0, 0, Math.PI * 2); ctx.stroke();
+        continue;
+      }
       ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.R * t, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.lineCap = 'round';

@@ -29,6 +29,7 @@
     { m: 'normal', ico: '🐇', bg: '#FFC531', hearts: 3, bombs: 2 },
     { m: 'hard', ico: '🚀', bg: '#FF8A5C', hearts: 3, bombs: 3 },
     { m: 'find', ico: '🔍', bg: '#D7CBFF', stars: 3, i2: 'card.find.2' },
+    { m: 'spell', ico: '🧩', bg: '#6FE0D0', i1: 'card.spell.1', i2: 'card.spell.2' },
     { m: 'auto', ico: '☄️', bg: '#FF7EC0', i1: 'card.auto.1', i2: 'card.auto.2' }
   ];
   var t = KG.t;
@@ -79,7 +80,7 @@
       if (m.hearts) { i1 = ''; for (k = 0; k < m.hearts; k++) i1 += '<span class="h" style="fill:#FF5C6C;stroke:#fff">' + HEART + '</span>'; }
       if (m.stars) { i1 = ''; for (k = 0; k < m.stars; k++) i1 += '<span class="star em">⭐</span>'; }
       if (m.bombs) { i2 = ''; for (k = 0; k < m.bombs; k++) i2 += '<span class="spiky"><i></i><i></i></span>'; }
-      h.push('<div class="card" data-mode="' + m.m + '" style="left:' + (41 + 202 * i) + 'px;background:' + m.bg + ';box-shadow:0 8px 0 ' + U.mix(m.bg, '#1E2152', 0.3) + '">',
+      h.push('<div class="card" data-mode="' + m.m + '" style="left:' + (36 + 174 * i) + 'px;background:' + m.bg + ';box-shadow:0 8px 0 ' + U.mix(m.bg, '#1E2152', 0.3) + '">',
         '<div class="ico em">' + m.ico + '</div><div class="name" data-i18n="mode.' + m.m + '"></div><div class="age" data-i18n="age.' + m.m + '"></div>',
         '<div class="i1">' + i1 + '</div><div class="i2">' + i2 + '</div></div>');
     });
@@ -100,7 +101,7 @@
     // 结算
     h.push('<div id="result" class="panel"></div>');
     // 设置
-    h.push('<div id="settings" class="panel"><h2 data-i18n="set.title"></h2><div class="rbtn soft" id="setClose">' + ICON.close + '</div>');
+    h.push('<div id="settings" class="panel"><h2 data-i18n="set.title"></h2><div class="btn secondary" id="btnStats"><span class="em">📊</span>&nbsp;' + T('set.stats') + '</div><div class="rbtn soft" id="setClose">' + ICON.close + '</div>');
     var rows = [
       ['🎂', 'set.age', seg('age', [['2-3', 'set.age.23'], ['4-5', 'set.age.45'], ['6-7', 'set.age.67']]) + '<span class="hint" id="hintAge"></span>'],
       ['🔊', 'set.volume', slider('sVol', 'volume') + '<span class="tx" data-i18n="set.mute"></span><div class="toggle" data-key="muted"><i></i></div>'],
@@ -118,6 +119,12 @@
       h.push('<div class="row" style="top:' + (86 + i * 55) + 'px"><div class="lb' + (r[3] ? ' keep' : '') + '"' + (r[3] ? ' data-keep="1"' : '') + '><span class="em">' + r[0] + '</span> ' + T(r[1]) + '</div>' + r[2] + '</div>');
     });
     h.push('</div>');
+    // 学习情况(家长区):键盘热力图 + 最近答错的键。只在设置里能打开
+    h.push('<div id="stats" class="panel"><h2><span class="em">📊</span> ' + T('stats.title') + '</h2>',
+      '<div class="hseg" id="statsSeg"><span data-v="fam" data-i18n="stats.fam"></span><span data-v="count" data-i18n="stats.count"></span></div>',
+      '<div class="rbtn soft" id="statsClose">' + ICON.back + '</div>',
+      '<canvas id="statsCv" width="2400" height="620"></canvas><div id="statsLegend"></div><div id="statsRecent"></div><div id="statsSum"></div>',
+      '<div class="note" data-i18n="stats.note"></div></div>');
     // 休息
     h.push('<div id="rest" class="panel">' + dudu(52, true) + '<div class="msg" data-i18n="rest.msg"></div>',
       '<div class="ring"><svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="50" fill="none" stroke="#D9DCF5" stroke-width="10"/><circle id="restArc" cx="55" cy="55" r="50" fill="none" stroke="#4F5FE0" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16"/></svg><div class="n num" id="restNum">20</div></div>',
@@ -381,11 +388,11 @@
       if (last && !tag) { tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = t('menu.last'); c.appendChild(tag); }
       else if (!last && tag) c.removeChild(tag);
       // 该模式的最好成绩(小字;没有记录就不显示;宝宝模式没有纪录)
-      var mode = c.getAttribute('data-mode'), bv = mode === 'find' ? d.best.findStars : (mode === 'baby' ? 0 : (d.best[mode] || 0));
+      var mode = c.getAttribute('data-mode'), bv = mode === 'find' ? d.best.findStars : (mode === 'spell' ? (d.best.spellStars || 0) : (mode === 'baby' ? 0 : (d.best[mode] || 0)));
       var be = c.querySelector('.best');
       if (bv > 0) {
         if (!be) { be = document.createElement('div'); be.className = 'best'; c.appendChild(be); }
-        be.innerHTML = '<span class="em">' + (mode === 'find' ? '⭐' : '🏆') + '</span><span class="num">' + bv + '</span>';
+        be.innerHTML = '<span class="em">' + ((mode === 'find' || mode === 'spell') ? '⭐' : '🏆') + '</span><span class="num">' + bv + '</span>';
       } else if (be) c.removeChild(be);
     }
     $('cdxBadge').textContent = I.litCount();
@@ -426,6 +433,7 @@
   /* ---------- HUD ---------- */
   var hud = { hearts: -1, total: -1, cap: null, mode: null, dots: '', findKey: '', toastQ: [], toastUntil: 0, toastOn: false, grace: false };
   ui.discover = function (id) { ui.sessionNew[id] = 1; hud.toastQ.push(id); };
+  ui.grow = function (id, form) { hud.toastQ.push({ id: id, form: form }); };      // 果冻长大:和"新发现"排同一个队
   ui.hudReset = function () {
     hud.tbShow = null; hud.tbOp = null; hud.tbF = null;
     hud.pwKey = null; hud.pwF = []; hud.pwE = []; $('pwBar').innerHTML = '';
@@ -436,7 +444,7 @@
   function hudUpdate(now) {
     var D = G.D, i;
     // 爱心
-    var total = (G.mode === 'find') ? 0 : D.HEARTS;
+    var total = (G.mode === 'find' || G.mode === 'spell') ? 0 : D.HEARTS;
     if (total !== hud.total || G.hearts !== hud.hearts) {
       var box = $('hearts');
       if (total !== hud.total || G.hearts > hud.hearts || hud.hearts < 0) {
@@ -495,7 +503,7 @@
       hud.lvKey = lvKey;
     }
     // 胶囊
-    var val = G.hideScore() ? G.sliced : (G.mode === 'find' ? (G.find ? G.find.stars : 0) : G.score);
+    var val = G.hideScore() ? G.sliced : (G.mode === 'find' ? (G.find ? G.find.stars : 0) : (G.mode === 'spell' ? (G.spell ? G.spell.stars : 0) : G.score));
     if (val !== hud.cap) {
       var cn = $('capNum');
       cn.textContent = val;
@@ -540,6 +548,15 @@
       if (F.shakeAt > 0 && now - F.shakeAt < 0.05 && !card.classList.contains('shake')) {
         card.classList.add('shake'); setTimeout(function () { card.classList.remove('shake'); }, 320);
       }
+    } else if (G.spell) {                                          // 拼一拼:左上角每个词一个圆点(题面画在画布上)
+      var SPL = G.spell, ss = 'w' + SPL.wi + '|' + SPL.done.length + '|' + SPL.list.length;
+      if (ss !== hud.dots) {
+        hud.dots = ss;
+        var sh = '';
+        for (i = 0; i < SPL.list.length; i++) sh += '<i class="' + (i < SPL.done.length ? 'done' : (i === SPL.wi ? 'cur' : '')) + '"></i>';
+        $('dots').innerHTML = sh;
+      }
+      if (hud.findKey !== '') { hud.findKey = ''; card.classList.remove('on', 'ok'); }
     } else if (hud.findKey !== '' || hud.dots !== '') {
       hud.findKey = ''; hud.dots = ''; card.classList.remove('on', 'ok'); $('dots').innerHTML = '';
     }
@@ -548,8 +565,16 @@
     if (hud.toastOn && now >= hud.toastUntil) { hud.toastOn = false; t.classList.remove('on'); hud.toastUntil = now + 0.24; }
     else if (!hud.toastOn && hud.toastQ.length && now >= hud.toastUntil) {
       var q = hud.toastQ;
-      if (q.length > 4) { t.innerHTML = '<span class="em">✨</span> ' + KG.t('hud.newMany', { n: q.length }); q.length = 0; hud.toastUntil = now + 1.6; }
-      else { var id = q.shift(); t.innerHTML = '<span class="em">✨</span> ' + KG.t('hud.new') + ' ' + capHtml(id); hud.toastUntil = now + (q.length ? 0.9 : 1.6); }
+      var nNew = q.filter(function (x) { return typeof x === 'string'; }).length;
+      if (q.length > 4) {
+        t.innerHTML = nNew ? '<span class="em">✨</span> ' + KG.t('hud.newMany', { n: nNew }) : '<span class="em">🌱</span> ' + KG.t('hud.growMany', { n: q.length });
+        q.length = 0; hud.toastUntil = now + 1.6;
+      } else {
+        var id = q.shift();
+        if (typeof id === 'string') t.innerHTML = '<span class="em">✨</span> ' + KG.t('hud.new') + ' ' + capHtml(id);
+        else t.innerHTML = '<span class="em">' + (id.form >= 4 ? '👑' : '🌱') + '</span> ' + KG.t('hud.grow') + ' ' + capHtml(id.id, id.form >= 4 ? 'box-shadow:0 0 0 3px ' + CFG.GROW.GOLD : '');
+        hud.toastUntil = now + (q.length ? 0.9 : 1.6);
+      }
       hud.toastOn = true; t.classList.add('on');
     }
   }
@@ -568,7 +593,7 @@
     if (best) {
       return { kind: 'group', ids: best.un, html: t('goal.group', { caps: best.un.map(grayCap).join(en ? ' ' : '<i>、</i>'), group: best.g.title }) };
     }
-    var d = KG.store.data, find = sum.mode === 'find', cur = find ? sum.stars : sum.score, top = find ? d.best.findStars : (d.best[sum.mode] || 0);
+    var d = KG.store.data, find = sum.mode === 'find' || sum.mode === 'spell', cur = find ? sum.stars : sum.score, top = sum.mode === 'spell' ? (d.best.spellStars || 0) : (sum.mode === 'find' ? d.best.findStars : (d.best[sum.mode] || 0));
     if (sum.mode !== 'baby' && !sum.record && top > 0 && cur >= top * K.BEST_RATIO) {
       var gap = Math.max(1, top - cur);
       return { kind: 'best', n: gap, html: t(find ? (gap === 1 ? 'goal.bestStar' : 'goal.bestStars') : (gap === 1 ? 'goal.bestOne' : 'goal.best'), { n: '<b class="num">' + gap + '</b>' }) };
@@ -590,6 +615,7 @@
     var plain = sum.mode === 'baby', auto = sum.mode === 'auto';   // 宝宝:不显示分数;自动抛:得分 + 最高等级 + 认识了这些
     if (plain) { target = sum.sliced; big = '<small>' + t('result.slicedPre') + '</small><span class="n num">0</span><small>' + t(sum.sliced === 1 ? 'result.slicedPost.one' : 'result.slicedPost') + '</small>'; }
     else if (sum.mode === 'find') { target = sum.stars; big = '<span class="em" style="font-size:72px">⭐</span> <span class="n num">0</span><small class="s44 num"> / ' + sum.findResults.length + '</small>'; }
+    else if (sum.mode === 'spell') { target = sum.stars; big = '<span class="em" style="font-size:72px">⭐</span> <span class="n num">0</span><small class="s44 num"> / ' + sum.spell.letters + '</small>'; }
     else { target = sum.score; big = '<span class="n num">0</span>'; }
     h.push('<h2>' + t(sum.kind === 'done' ? 'result.done' : 'result.over') + '</h2>' + dudu(44));
     h.push('<div class="rec"><span class="em">🎉</span> ' + t('result.record') + ' <span class="em">🎉</span></div>');
@@ -615,6 +641,12 @@
         mid += '<div class="fcol">' + capHtml(r.id, 'animation-delay:' + (1.3 + k * 0.07) + 's') + '<div class="st">' + (r.self ? '★' : '') + '</div></div>';
       });
       mid += '</div>';
+    } else if (sum.mode === 'spell') {
+      mid = '<div class="cap-title">' + t('result.spellSeen') + '</div><div class="caps words">';     // "今天拼出了这些词":emoji + 单词
+      sum.spell.words.forEach(function (w, k) {
+        mid += '<div class="wcol" style="animation-delay:' + (1.3 + k * 0.09) + 's"><div class="em">' + w.emoji + '</div><div class="w num">' + esc(w.w.charAt(0) + w.w.slice(1).toLowerCase()) + '</div></div>';
+      });
+      mid += '</div>';
     } else {
       var stats = [['🔥', t('result.maxCombo'), sum.maxCombo, ''], ['✂️', t('result.sliced'), sum.sliced, t('result.unit')], ['💨', t('result.missed'), sum.misses, t('result.unit')]];
       stats.forEach(function (s, k) {
@@ -623,12 +655,20 @@
     }
     h.push('<div class="mid' + (auto ? ' auto' : '') + '">' + mid + '</div>');
     var pwn = sum.powerups || 0, maxNew = pwn ? 6 : 9;            // 有"获得道具"时新发现少摆几个,同一行放得下
-    if (sum.newItems.length || pwn) {
+    var grown = (sum.grown || []).filter(function (g) { return !!I.byId(g.id); });                 // "长大了"并进新发现这一行
+    if (grown.length) maxNew = sum.newItems.length ? (pwn ? 3 : 4) : maxNew;
+    if (sum.newItems.length || pwn || grown.length) {
       var nr = '<div class="newrow">';
       if (sum.newItems.length) {
         nr += '<span><span class="em">✨</span> ' + t('result.new') + '</span>';
         for (i = 0; i < Math.min(maxNew, sum.newItems.length); i++) nr += capHtml(sum.newItems[i], 'animation-delay:' + (1.7 + i * 0.07) + 's');
         if (sum.newItems.length > maxNew) nr += '<span class="more num">+' + (sum.newItems.length - maxNew) + '</span>';
+      }
+      if (grown.length) {
+        var maxG = sum.newItems.length ? 3 : (pwn ? 5 : 8);
+        nr += '<span class="grown"><span class="em">🌱</span> ' + t('result.grow') + '</span>';
+        for (i = 0; i < Math.min(maxG, grown.length); i++) nr += capHtml(grown[i].id, 'animation-delay:' + (1.8 + i * 0.07) + 's' + (grown[i].form >= 4 ? ';box-shadow:0 0 0 3px ' + CFG.GROW.GOLD : ''));
+        if (grown.length > maxG) nr += '<span class="more num">+' + (grown.length - maxG) + '</span>';
       }
       if (pwn) nr += '<span class="pwgot"><span class="em">🎁</span> ' + t('result.power', { n: pwn }) + '</span>';
       h.push(nr + '</div>');
@@ -668,7 +708,7 @@
     var th = '';
     groups.forEach(function (gr, k) {
       var hasNew = gr.items.some(function (id) { return ui.sessionNew[id]; });
-      th += '<div class="tab' + (k === cdx.group ? ' on' : '') + '" data-g="' + k + '">' + (groupDone(gr) ? '<span class="em">⭐</span>' : '') + esc(gr.title) + (hasNew && k !== cdx.group ? '<i class="dot"></i>' : '') + '</div>';
+      th += '<div class="tab' + (k === cdx.group ? ' on' : '') + '" data-g="' + k + '">' + '<span class="em gs" data-n="' + I.groupStars(gr) + '">' + ['', '⭐', '⭐⭐', '⭐⭐⭐'][I.groupStars(gr)] + '</span>' + esc(gr.title) + (hasNew && k !== cdx.group ? '<i class="dot"></i>' : '') + '</div>';
     });
     $('cdxTabs').innerHTML = th;
     $('cdxProg').innerHTML = '<span class="em">✨</span> ' + t('codex.lit') + ' <span class="num">' + I.litCount() + ' / ' + I.totalItems() + '</span>';
@@ -680,8 +720,9 @@
       d.className = 'ccard' + (lit ? ' lit' : ''); d.setAttribute('data-id', id);
       d.style.left = (k % 9) * 94 + 'px'; d.style.top = Math.floor(k / 9) * 90 + 'px';
       if (lit) {
-        var cv = SP.uiCanvas(sp, 44);
-        d.appendChild(cv);
+        var form = I.form(id), cv = SP.uiCanvas(sp, 44, form);
+        d.appendChild(cv); d.setAttribute('data-form', form);
+        if (form >= 4) d.classList.add('gold');
         if (ui.sessionNew[id]) {
           d.classList.add('flip'); d.style.animationDelay = (newCount * 0.09) + 's'; newCount++;
           var b = document.createElement('i'); b.className = 'new'; b.textContent = t('codex.newMark'); b.style.fontStyle = 'normal'; d.appendChild(b);
@@ -734,12 +775,67 @@
       else h += '<div class="l1 zh">' + esc(sp.zh) + '</div><div class="l2 en num">' + esc(sp.en) + '</div>';
       if (sp.shift) h += '<div class="l3 sh">' + t(KG.kb.compact ? 'codex.shiftPage' : 'codex.shift') + '</div>';
     }
-    h += '<div class="cnt">' + (lit ? t(n === 1 ? 'codex.count.one' : 'codex.count', { n: n }) : t('codex.none')) + '</div><div class="rbtn soft em" id="cdxSay">🔈</div>';
+    var form = I.formOfCount(n), left = I.toGrow(sp.id);                                   // 形态和"再切 N 次就长大"
+    if (lit) h += '<div class="form f' + form + '" data-form="' + form + '">' + t('codex.form.' + form) + '</div>';
+    h += '<div class="cnt">' + (lit ? t(n === 1 ? 'codex.count.one' : 'codex.count', { n: n }) + '<br><span class="grow">' + (left > 0 ? t(left === 1 ? 'codex.grow.one' : 'codex.grow', { n: left }) : t('codex.grown')) + '</span>' : t('codex.none')) + '</div><div class="rbtn soft em" id="cdxSay">🔈</div>';
     el.innerHTML = h;
     el.classList.toggle('unlit', !lit);
-    if (lit) { var big = $('cdxBig'); big.insertBefore(SP.uiCanvas(sp, 110), big.firstChild); }
+    if (lit) { var big = $('cdxBig'); big.insertBefore(SP.uiCanvas(sp, 110, form), big.firstChild); }
     click($('cdxSay'), function () { speakItem(sp); }, true);
   }
+
+  /* ---------- 学习情况(家长区) ----------
+   * 完整键盘热力图:每个键按"找一找熟悉度"(fam 0–3)或"图鉴切中次数"分 4 档着色;下面列出最近在找一找里答错的键。
+   * 数据全部来自本机存档;入口只在家长设置里,孩子的界面不出现任何量化。 */
+  var stats = { view: 'fam', on: false };
+  function heatLevel(n) { var S = CFG.HEAT.COUNT_STEPS; return n >= S[2] ? 3 : (n >= S[1] ? 2 : (n >= S[0] ? 1 : 0)); }
+  function heatData(view) {
+    var d = KG.store.data, K = KG.KEYS || {}, H = CFG.HEAT, heat = {}, levels = {};
+    Object.keys(K).forEach(function (code) {
+      var key = K[code];
+      if (!key || !key.rect || !(key.throws || key.special === 'shiftTap')) return;
+      var sp = I.spec(key, false), sh = I.spec(key, true), lv;
+      if (!sp) return;
+      if (view === 'fam') lv = Math.min(3, d.fam[sp.id] || 0);
+      else lv = heatLevel((d.codex[sp.id] || 0) + ((sh && sh.id !== sp.id) ? (d.codex[sh.id] || 0) : 0));
+      heat[code] = { c: H.COLORS[lv], t: lv === 0 ? '#C9CCF0' : '#1E2152' };
+      levels[code] = lv;
+    });
+    return { heat: heat, levels: levels };
+  }
+  function renderStats() {
+    var H = CFG.HEAT, d = KG.store.data, hd = heatData(stats.view), cv = $('statsCv'), ctx = cv.getContext('2d'), K = KG.KEYS || {};
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    var KB = KG.KEYBOARD || {}, panels = [KB.main || { x: 228, y: 470, w: 824, h: 244 }, KB.arrows || CFG.ARROW_PANEL];
+    panels.forEach(function (p) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h); });
+    var k = Math.min((cv.width - 16) / (x1 - x0), (cv.height - 16) / (y1 - y0));
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(k, 0, 0, k, (cv.width - (x1 - x0) * k) / 2 - x0 * k, (cv.height - (y1 - y0) * k) / 2 - y0 * k);
+    var held = KG.kb.shiftHeld; KG.kb.shiftHeld = false;
+    KG.kb.draw(ctx, U.now(), { heat: hd.heat, full: true, reduce: true });
+    KG.kb.shiftHeld = held;
+    stats.levels = hd.levels;
+    var list = $('statsSeg').children, i;
+    for (i = 0; i < list.length; i++) list[i].classList.toggle('on', list[i].getAttribute('data-v') === stats.view);
+    var S = H.COUNT_STEPS, names = stats.view === 'fam'
+      ? [t('stats.fam.0'), t('stats.fam.1'), t('stats.fam.2'), t('stats.fam.3')]
+      : [t('stats.times', { a: '0' }), t('stats.times', { a: S[0] + '–' + (S[1] - 1) }), t('stats.times', { a: S[1] + '–' + (S[2] - 1) }), t('stats.times', { a: S[2] + '+' })];
+    var lh = '';
+    for (i = 0; i < 4; i++) lh += '<span class="lg"><i style="background:' + H.COLORS[i] + '"></i>' + names[i] + '</span>';
+    $('statsLegend').innerHTML = lh;
+    var rec = (d.findRecent || []).filter(function (id) { return !!I.byId(id); });
+    $('statsRecent').innerHTML = '<span class="lbl">' + t('stats.recent') + '</span>' + (rec.length ? rec.map(function (id) { return capHtml(id, ''); }).join('') : '<span class="none">' + t('stats.recentNone') + '</span>');
+    var m = 0; Object.keys(d.fam).forEach(function (id) { if (d.fam[id] >= 3) m++; });
+    $('statsSum').textContent = t('stats.sum', { lit: I.litCount(), total: I.totalItems(), m: m });
+  }
+  ui.openStats = function (on) {
+    stats.on = !!on;
+    $('stats').classList.toggle('on', stats.on);
+    $('settings').classList.toggle('on', !stats.on && KG.app.state === 'settings');
+    if (stats.on) renderStats();
+  };
+  ui.statsOpen = function () { return stats.on; };
+  ui.debugStats = function () { return { view: stats.view, on: stats.on, levels: stats.levels || {} }; };
 
   /* ---------- 休息提醒 ---------- */
   ui.restUpdate = function (left) {
@@ -758,6 +854,7 @@
       $(id).classList.toggle('on', on.indexOf(id) >= 0);
     });
     $('mask').classList.toggle('rest', state === 'rest');
+    stats.on = false; $('stats').classList.remove('on');           // 学习情况页:离开设置就关掉
     document.body.classList.toggle('playing', state === 'playing' || state === 'ready');
     if (holds.length) ui.cancelHolds();
     if (state !== prev) {
@@ -855,6 +952,13 @@
     click($('pMusic'), function () { setSetting('music', !S().music); });
     // 设置
     click($('setClose'), function () { KG.app.go('menu'); });
+    click($('btnStats'), function () { ui.openStats(true); });
+    click($('statsClose'), function () { ui.openStats(false); });
+    $('statsSeg').addEventListener('click', function (e) {
+      var sp = e.target.closest ? e.target.closest('span[data-v]') : null;
+      if (!sp || shielded()) return;
+      snd.sfx('button'); stats.view = sp.getAttribute('data-v'); renderStats();
+    });
     list = root.querySelectorAll('.slider');
     for (i = 0; i < list.length; i++) bindSlider(list[i]);
     list = root.querySelectorAll('.toggle');

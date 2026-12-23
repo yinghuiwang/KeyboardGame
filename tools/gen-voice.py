@@ -11,7 +11,7 @@ tools/gen-voice.py —— 生成《字母果冻星》的朗读片段,写入 js/v
 
 文本来源
     1. js/data.js 的 KG.KEYS / KG.KEYS_WIN:zh、en、shiftZh、shiftEn
-    2. js/data.js 的 KG.WORDS:英文单词与中文释义
+    2. js/data.js 的 KG.WORDS:英文单词与中文释义;KG.SPELL_WORDS:拼一拼的英文单词(只生成英文)
     3. 本文件里的 ZH_PHRASES / EN_PHRASES:固定语句(要加新句子就加在这里)
     中文模式下的单个拉丁字母由英文语音读,所以字母只生成英文片段。
 
@@ -83,6 +83,9 @@ ZH_PHRASES = [
     ('加一颗心!', ['加一颗心']),
     ('果冻雨!', ['果冻雨']),
     ('烟花!', ['烟花']),
+    # 局内事件名
+    ('彩虹时刻!', ['彩虹时刻']),
+    ('数到五!', ['数到五']),
 ]
 EN_PHRASES = [
     ('Press', ['Press']),
@@ -114,6 +117,9 @@ EN_PHRASES = [
     ('Extra heart!', ['Extra heart']),
     ('Jelly rain!', ['Jelly rain']),
     ('Fireworks!', ['Fireworks']),
+    # Event names
+    ('Rainbow time!', ['Rainbow time']),
+    ('Count to five!', ['Count to five']),
 ]
 
 _PUNCT = re.compile(
@@ -128,7 +134,7 @@ def norm_key(text, lang):
 
 def load_game_data():
     js = ("global.window={};require(process.argv[1]);const K=window.KG;"
-          "process.stdout.write(JSON.stringify({keys:K.KEYS,win:K.KEYS_WIN,words:K.WORDS}))")
+          "process.stdout.write(JSON.stringify({keys:K.KEYS,win:K.KEYS_WIN,words:K.WORDS,spell:K.SPELL_WORDS||[]}))")
     out = subprocess.run(['node', '-e', js, os.path.join(ROOT, 'js', 'data.js')],
                          check=True, capture_output=True)
     return json.loads(out.stdout.decode('utf-8'))
@@ -158,6 +164,8 @@ def collect():
     for w in data['words'].values():
         put('en', w['en'])
         put('zh', w['zh'])
+    for w in data.get('spell', []):
+        put('en', w['w'].lower(), w['w'].capitalize() + '!')      # 拼一拼:拼完读单词(中文界面也读英文)
     for lang, phrases in (('zh', ZH_PHRASES), ('en', EN_PHRASES)):
         for say, variants in phrases:
             main = norm_key(variants[0], lang)

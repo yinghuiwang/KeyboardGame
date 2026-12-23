@@ -33,6 +33,13 @@
       D.MAX_CHARS = CFG.FIND.MAX_CHARS; D.COMBO_WINDOW = CFG.FIND.COMBO_WINDOW;
       D.HEARTS = 0; D.MISS = false; D.BOMB_P = 0; D.MAX_BOMBS = 0; D.AUTO = null; D.ROUND_TIME = 0; D.IDLE_GUIDE = true;
       G.D = D;
+    } else if (mode === 'spell') {           // 拼一拼:物理同找一找(2–3 岁档用宝宝档);无心、无球、不限时
+      G.diff = G.age === '2-3' ? 'baby' : 'easy';
+      var baseS = CFG.DIFF[G.diff], DS = {};
+      Object.keys(baseS).forEach(function (k) { DS[k] = baseS[k]; });
+      DS.MAX_CHARS = CFG.SPELL.MAX_CHARS; DS.COMBO_WINDOW = CFG.SPELL.COMBO_WINDOW;
+      DS.HEARTS = 0; DS.MISS = false; DS.BOMB_P = 0; DS.MAX_BOMBS = 0; DS.AUTO = null; DS.ROUND_TIME = 0; DS.IDLE_GUIDE = true;
+      G.D = DS;
     } else if (mode === 'auto') {            // 自动抛:所有人从 1 级开始,物理由速度等级决定;无心、无球、不计遗漏、180 秒
       G.diff = 'auto';
       G.D = autoD(1);
@@ -50,7 +57,7 @@
     G.t = 0; G.score = 0; G.hearts = G.D.HEARTS; G.combo = 0; G.comboT = 0; G.maxCombo = 0; G.tone = 0;
     G.sliced = 0; G.misses = 0; G.grace = 0; G.ending = null;
     G.lastThrow = -9; G.keyLast = {}; G.lastHadBomb = false;
-    G.seen = {}; G.seenList = []; G.newItems = [];
+    G.seen = {}; G.seenList = []; G.newItems = []; G.grown = []; G.shinyCut = 0;
     G.cutLog = []; G.lastCrit = -9; G.multiUntil = -9;
     G.sweepT = 0; G.lastSweep = -9; G.wordSaid = {}; G.lastWordSay = -99; G.cleans = 0; G.fxLog = [];
     G.autoT = G.D.AUTO ? G.D.AUTO.START : 0;
@@ -63,9 +70,10 @@
     pwReset(); evtReset();
     G.running = true;
     fx.reset(); kb.clear();
-    fx.comboY = mode === 'find' ? 215 : (mode === 'auto' ? CFG.AUTO_MODE.COMBO_Y : 150);
-    G.find = null;
+    fx.comboY = (mode === 'find' || mode === 'spell') ? 215 : (mode === 'auto' ? CFG.AUTO_MODE.COMBO_Y : 150);
+    G.find = null; G.spell = null;
     if (mode === 'find') initFind();
+    if (mode === 'spell') initSpell();
   };
 
   G.hideScore = function () { return G.mode === 'baby'; };
@@ -105,7 +113,7 @@
     opt = opt || {};
     var S = D.CHAR_SIZE;
     if (pwOn('big')) S = Math.round(S * CFG.POWER.ITEMS.big.k);                // 变大大:新抛出的整字符放大(发射边距按放大后的贴图算)
-    var tex = SP.get(spec, S);
+    var tex = SP.get(spec, S, I.form(spec.id));          // 果冻长大:贴图带上当前形态(配饰、金边)
     if (opt.auto) kb.showFor(spec.code, spec.shift);       // 紧凑键盘:自动抛出的先翻到它所在的那一页
     var place = kb.place(spec);                                              // 发射点和键位:紧凑键盘下另算
     var x0 = place.launch.x, y0 = place.launch.y;
@@ -120,8 +128,11 @@
       poly: poly, cx: 0, cy: 0, area: U.polyArea(poly), R: Math.max(tex.w, tex.h) * 0.75,
       hitR: tex.baseR * D.HIT_SCALE, guard: 0, age: 0, root: { id: id, cuts: 0 }, alpha: 1, safe: false, free: !!opt.free,
       wobT: 0, wobAmp: 0.04, wobTau: 0.6, minPiece: D.MIN_PIECE, cutPop: D.CUT_POP, guardTime: D.PIECE_GUARD,
-      findTarget: !!opt.findTarget, findIdx: (opt.findTarget && G.find) ? G.find.idx : -1, bake: null, xFix: xs - x0
+      findTarget: !!opt.findTarget, findIdx: (opt.findTarget && G.find) ? G.find.idx : -1, bake: null, xFix: xs - x0,
+      spellTarget: !!opt.spellTarget
     };
+    // 闪亮果冻:手动和自动抛出都有小概率(找一找、拼一拼不出)
+    if (G.mode !== 'find' && G.mode !== 'spell' && (G.shinyNext || Math.random() < CFG.SHINY.P)) { o.shiny = true; o.dustT = 0; G.shinyNext = false; }
     o.d = Math.sqrt(o.area);
     G.objs.push(o);
     G.lastThrow = G.t; G.keyLast[spec.code] = G.t;
@@ -184,6 +195,7 @@
     var spec = I.spec(key, shift);
     if (!spec || !spec.launch) return 'ignored';
     if (G.mode === 'find') return findPress(spec);
+    if (G.mode === 'spell') return spellPress(spec);
     return tryThrow(spec, G.D);
   };
   G.noteKey = function () {
@@ -274,7 +286,7 @@
     var wnx = -dy, wny = dx;                       // 世界坐标里的刀口法向(a 块所在一侧)
     var along = Math.min(seg.speed * CFG.CUT.ALONG_K, CFG.CUT.ALONG_MAX);
     var spinSign = U.sign(), red = KG.reduced();
-    var parts = [res.a, res.b];
+    var parts = [res.a, res.b], kids = [];
     for (var k = 0; k < 2; k++) {
       var poly = parts[k], side = k === 0 ? 1 : -1;
       var area = U.polyArea(poly);
@@ -296,14 +308,50 @@
       if (child.d >= CFG.PIECES.BAKE_MIN_D) {
         try { child.bake = SP.bake(o.tex, poly); } catch (e) { child.bake = null; }
       }
-      G.objs.push(child);
+      G.objs.push(child); kids.push(child);
     }
+    if (whole && o.spellTarget) spellCut(o, kids, mx, my);      // 拼一拼:切开的一半飞进盘子
     // 表现
     fx.flash(w0.x, w0.y, w1.x, w1.y, col);
-    fx.juice(mx, my, wnx, wny, whole ? 14 : (o.d > 60 ? 10 : (o.d >= 24 ? 6 : 3)), col);
+    var shiny = whole && o.shiny, special = whole && cutSpecial(o.spec, mx, my);      // 专属切开效果(数字、方向键、空格、回车)
+    if (!special) fx.juice(mx, my, wnx, wny, Math.round((whole ? 14 : (o.d > 60 ? 10 : (o.d >= 24 ? 6 : 3))) * (shiny ? CFG.SHINY.JUICE_K : 1)), col);
     if (whole && !red) fx.stars(mx, my, 3, '#FFF3B0', 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
+    if (shiny) {                                 // 闪亮果冻:金星 + 高八度钟琴(加分在 award 里)
+      fx.stars(mx, my, fx.n(CFG.SHINY.GOLD_STARS, 5), CFG.SHINY.COLOR, 160, 380, 8, 13, 0.6, 0.95, 0.5, 240);
+      snd.sfx('shiny', { pan: pan(mx) });
+      G.shinyCut++; pwNote(G.fxLog, { t: G.t, ev: 'shiny', id: o.spec.id });
+    }
     award(o, whole, seg.speed, mx, my, false);
     checkClean(o, mx, my);                       // 两块都是碎屑、直接化粉的情况
+  }
+
+  /* 专属切开效果(整字符第一刀)。返回 true 表示它已经代替了普通的果汁 */
+  function cutSpecial(spec, x, y) {
+    var K = CFG.SPECIAL, col = spec.color, id = spec.id;
+    if (spec.kind === 'digit' && !spec.shift && /^[0-9]$/.test(id)) {           // 数字 N:额外 N 颗大四角星(0:一个空心圈)。数量有含义,减弱动效时也保留
+      var n = Number(id);
+      if (n === 0) fx.ring(x, y, K.ZERO_RING.R, K.ZERO_RING.DUR, col.light, 9, 0.95);
+      else fx.stars(x, y, n, [col.light, '#FFF3B0'], K.DIGIT_STAR_V[0], K.DIGIT_STAR_V[1], K.DIGIT_STAR_R[0], K.DIGIT_STAR_R[1], K.DIGIT_LIFE[0], K.DIGIT_LIFE[1], 0.3, 200, true);
+      pwNote(G.fxLog, { t: G.t, ev: 'special', id: id, kind: 'digit', n: n });
+      return false;
+    }
+    var ARROW = { ArrowUp: -90, ArrowDown: 90, ArrowLeft: 180, ArrowRight: 0 };
+    if (ARROW[id] !== undefined) {                                             // 方向键:果汁朝箭头方向 ±30°
+      fx.juiceDir(x, y, ARROW[id] * DEG, K.ARROW.SPREAD, K.ARROW.N, col, K.ARROW.V[0], K.ARROW.V[1]);
+      pwNote(G.fxLog, { t: G.t, ev: 'special', id: id, kind: 'arrow', ang: ARROW[id] });
+      return true;
+    }
+    if (id === 'Space') {                                                      // 空格:沿水平向两边喷一条宽带
+      fx.juiceDir(x, y, 0, K.SPACE.SPREAD, K.SPACE.N / 2, col, K.SPACE.V[0], K.SPACE.V[1]);
+      fx.juiceDir(x, y, Math.PI, K.SPACE.SPREAD, K.SPACE.N / 2, col, K.SPACE.V[0], K.SPACE.V[1]);
+      pwNote(G.fxLog, { t: G.t, ev: 'special', id: id, kind: 'space' });
+      return true;
+    }
+    if (id === 'Enter') {                                                      // 回车:一圈小波纹向下沉再弹起
+      fx.ripple(x, y, K.ENTER.R, K.ENTER.DIP, K.ENTER.DUR, col.light, K.ENTER.FLAT);
+      pwNote(G.fxLog, { t: G.t, ev: 'special', id: id, kind: 'enter' });
+    }
+    return false;
   }
 
   /* "吃干净了":同一个字符的最后一块碎片化成糖粉,且没有任何碎片掉出屏幕(root.lost) */
@@ -362,7 +410,9 @@
       G.sliced++;
       autoHit();
       var id = spec.id;
-      if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += Math.round(S.NEW_CHAR * comboMult(G.combo)) * dbl; }   // 本局首次切中:吃连击倍率和双倍星
+      if (spec.bonus) { spellBonusCut(o, mx, my); extra += CFG.SPELL.BONUS_POINTS; }      // 拼一拼的奖励果冻:不进图鉴、不算新字符
+      else if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += Math.round(S.NEW_CHAR * comboMult(G.combo)) * dbl; }   // 本局首次切中:吃连击倍率和双倍星
+      if (o.shiny) extra += CFG.SHINY.BONUS * dbl;                               // 闪亮果冻:加分(吃双倍星)
       if (I.byId(id) && !/^F\d+$/.test(id)) {
         var cdx = KG.store.data.codex, was = cdx[id] || 0;
         cdx[id] = was + 1;
@@ -372,18 +422,27 @@
           fx.stars(mx, my, fx.n(10, 0), '#FFF3B0', 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
           snd.sfx('collect');
           KG.store.save();
+        } else if (I.formOfCount(was + 1) > I.formOfCount(was)) {                // 果冻长大:跨过形态阈值(和"新发现"同级的小提示)
+          var gf = I.formOfCount(was + 1);
+          G.grown = G.grown.filter(function (g) { return g.id !== id; });
+          G.grown.push({ id: id, form: gf });
+          if (KG.ui && KG.ui.grow) KG.ui.grow(id, gf);
+          fx.stars(mx, my, fx.n(8, 0), gf >= 4 ? CFG.GROW.GOLD : '#FFF3B0', 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
+          snd.sfx('grow');
+          pwNote(G.fxLog, { t: G.t, ev: 'grow', id: id, form: gf });
+          KG.store.save();
         }
       }
-      if ((spec.letter || spec.kind === 'digit') && !spec.shift) {
+      if ((spec.letter || spec.kind === 'digit') && !spec.shift && G.mode !== 'spell') {
         fx.word(spec, mx, my, (G.diff === 'baby' || G.diff === 'easy') ? CFG.WORD.STAY_SLOW : CFG.WORD.STAY);
         snd.sfx('word');
       }
       // 切中点亮键位(上档符号同时亮 Shift);减弱动效时保留
-      if (kb.onPage(spec.code, spec.shift)) {                                              // 紧凑键盘:只点亮当前页上的
+      if (spec.code && kb.onPage(spec.code, spec.shift)) {                                         // 紧凑键盘:只点亮当前页上的
         if (!kb.isHeld(spec.code)) kb.flash(spec.code, 'auto', J.CUT_FLASH);               // 还按着的键保持按下的样子
         if (spec.shift && !kb.compact && !kb.isHeld('ShiftLeft')) kb.flash('ShiftLeft', 'auto', J.CUT_FLASH);
       }
-      if (!o.findTarget) sayWord(spec);
+      if (!o.findTarget && G.mode !== 'spell') sayWord(spec);
       evtOnSlice(spec);                  // 找一找答对的那一刀不读(让给表扬语)
     }
     if ((showFx || (up && J.SWEEP_COMBOS.indexOf(G.combo) >= 0)) && now - G.lastSweep >= J.SWEEP_GAP) {     // 两次扫光至少隔 1 秒(护眼:每个键每秒最多亮一次)
@@ -451,6 +510,8 @@
 
   function onCharExit(o) {
     fx.missDust(U.clamp(o.x, 10, CFG.W - 10));
+    if (o.spec.bonus) { if (G.spell) G.spell.bonusDone = true; return; }       // 拼一拼的奖励果冻没切到:没有任何后果
+    if (o.spellTarget && G.spell) { spellDrop(); return; }
     if (o.findTarget && G.find) { if (o.findIdx === G.find.idx) findDrop(); return; }
     if (G.lv && !o.safe && !o.free && !G.ending) autoMiss();    // 自动抛:只用来判断要不要放缓,没有任何惩罚和提示
     if (o.safe || o.free || !G.D.MISS || G.ending) return;      // 果冻雨的字符落出不算遗漏
@@ -552,6 +613,11 @@
       } else ok = nearPage(ok);
       if (plain) return U.pick(ok);
       var unlit = ok.filter(function (id) { return !(codex[id] > 0); });
+      if (!unlit.length && Math.random() < CFG.GROW.PICK_P) {                   // 这一类全点亮了:小概率改选"离下一形态最近"的
+        var near = [], best = 1e9;
+        ok.forEach(function (id) { var left = I.toGrow(id); if (left > 0 && left < best) { best = left; near = [id]; } else if (left === best) near.push(id); });
+        if (near.length) { G.autoGrow = (G.autoGrow || 0) + 1; return U.pick(near); }
+      }
       return U.pick(unlit.length && Math.random() < unlitP ? unlit : ok);
     }
     var id = null;
@@ -867,17 +933,239 @@
     }
   }
   G.findTargetCodes = function () {
-    var F = G.find;
+    var F = G.find || G.spell;
     if (!F || !F.spec) return [];
     return F.spec.id === 'Shift' ? ['ShiftLeft', 'ShiftRight'] : [F.spec.code];
   };
+
+  /* ================= 拼一拼 =================
+   * 看 emoji 拼 3–4 个字母的短词。状态机照搬找一找:ask(等按当前字母,逐级提示)→ flying(字母果冻在飞)→ fill(切开的一半飞进盘子)
+   * → lgap(下一个字母前的小停顿)…… → join(拼完,盘子里的字母弹一下)→ bonus(大号 emoji 奖励果冻)→ gap(下一个词)→ done。
+   * 不计时、不扣分;按错只读"这是 X"。徽记 = 提示闪烁之前自己按对的字母数。 */
+  var SPL = CFG.SPELL;
+  function hasClip(lang, text) {
+    var V = KG.VOICE, k = String(text).toLowerCase();
+    if (!V || !V[lang]) return false;
+    var own = Object.prototype.hasOwnProperty;
+    return own.call(V[lang], k) || !!(V.alias && V.alias[lang] && own.call(V.alias[lang], k));
+  }
+  function initSpell() {
+    var all = (KG.SPELL_WORDS || []).filter(function (w) {
+      return w.w.split('').every(function (c) { var sp = I.byId(c); return sp && sp.launch; });
+    });
+    var maxLen = G.A.SPELL_MAX_LEN || 99, pool = all.filter(function (w) { return w.w.length <= maxLen; });
+    if (!pool.length) pool = all;
+    var n = Math.min(G.A.SPELL_COUNT || SPL.COUNT, pool.length), last = G.spellLast || [];
+    var fresh = pool.filter(function (w) { return last.indexOf(w.w) < 0; });      // 尽量不和上一局重复
+    if (fresh.length >= n) pool = fresh;
+    pool = pool.slice();
+    for (var i = pool.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp; }
+    var list = pool.slice(0, n);
+    list.sort(function (a, b) { return a.w.length - b.w.length; });               // 短的在前
+    G.spellLast = list.map(function (w) { return w.w; });
+    G.spell = { list: list, wi: -1, word: null, li: 0, spec: null, idx: -1, phase: 'gap', gapT: 0.4, errors: 0, drops: 0, lastWrong: -9,
+      blinkFrom: 0, rowFrom: 0, self: null, plates: [], done: [], stars: 0, letters: 0, doneAt: -9, shakeAt: -9, only: null,
+      bonus: null, bonusDone: false, joinAt: -9, print: G.A.SPELL_PRINT !== false };
+  }
+  function spellSayWord(priority) {
+    var S = G.spell;
+    if (S && S.word) snd.say(S.word.w.toLowerCase(), { lang: 'en', priority: priority || 'task' });      // 单词读英文(中文界面也是,和联想词一致)
+  }
+  G.spellRepeat = function () { if (G.spell && G.spell.word && G.spell.phase === 'ask') spellSayWord('task'); };
+  function spellCaption(full) {
+    var W = G.spell.word, name = W.w.charAt(0) + W.w.slice(1).toLowerCase();
+    return W.emoji + ' ' + (full ? W.w.split('').join('-') + '  ' + name : (G.spell.print ? name : '')) + (KG.i18n.en() ? '' : ' ' + W.zh);
+  }
+  function spellNextWord() {
+    var S = G.spell;
+    S.wi++; S.word = S.list[S.wi]; S.li = 0; S.plates = []; S.bonus = null; S.bonusDone = false; S.joinAt = -9;
+    snd.sfx('task');
+    spellSayWord('task');
+    fx.subtitle(spellCaption(false), '#FFF3B0');
+    spellAsk();
+  }
+  function spellAsk() {
+    var S = G.spell;
+    S.spec = I.byId(S.word.w.charAt(S.li));
+    S.errors = 0; S.drops = 0; S.phase = 'ask'; S.self = null; S.idx++;
+    S.rowFrom = G.t + CFG.FIND.HINT_ROW;                                           // 逐级提示和找一找相同;2–3 岁档全程闪键
+    S.blinkFrom = G.A.HINT_NOW ? G.t : G.t + CFG.FIND.HINT_BLINK;
+    S.paged = false;
+    kb.showFor(S.spec.code, false);
+    G.noteKey();
+  }
+  function spellPress(spec) {
+    var S = G.spell;
+    if (!S.spec || S.phase !== 'ask' || spec.id === 'Shift') return 'ignored';
+    if (spec.id === S.spec.id) {
+      var D = G.D;
+      if (S.drops >= SPL.DROPS_TO_BABY && G.diff !== 'baby') {
+        var B = CFG.DIFF.baby; D = {};
+        Object.keys(G.D).forEach(function (k) { D[k] = G.D[k]; });
+        ['GRAVITY', 'APEX_Y', 'SPREAD_X', 'CHAR_SIZE', 'HIT_SCALE', 'SWING', 'CUT_POP', 'MIN_PIECE'].forEach(function (k) { D[k] = B[k]; });
+      }
+      var r = tryThrow(spec, D, { findTarget: true, spellTarget: true, quiet: true });   // 字母进盘子时再读,抛出时不读
+      if (r === 'thrown') {
+        S.phase = 'flying';
+        if (S.self === null) S.self = G.A.HINT_NOW ? S.errors === 0 : G.t < S.blinkFrom;
+      }
+      return r;
+    }
+    if (G.t - S.lastWrong >= SPL.WRONG_GAP) {                                      // 按错:不抛、不扣,只告诉他"这是 X"
+      S.lastWrong = G.t; S.errors++;
+      sayWith('say.thisIs', spec, 'char');
+      fx.subtitle(KG.t('find.thisIs', { x: I.caption(spec) }), spec.color.main);
+    }
+    snd.sfx('wrong');
+    return 'wrong';
+  }
+  function spellDrop() {
+    var S = G.spell;
+    if (S.phase !== 'flying') return;
+    for (var i = 0; i < G.objs.length; i++) { var q = G.objs[i]; if (!q.dead && q.type === 'char' && q.spellTarget && q.y <= q.yExit) return; }
+    S.drops++; S.phase = 'ask'; S.blinkFrom = G.t; S.shakeAt = U.now();
+    snd.say(KG.t('say.again'), { lang: KG.i18n.lang(), priority: 'task' });
+  }
+  function spellLayout() {
+    var S = G.spell, P = SPL.PLATE, n = S.word.w.length, w = P.EMOJI + 18 + n * P.W + (n - 1) * P.GAP;
+    return { x0: 640 - w / 2, w: w, y: P.Y, px: function (i) { return 640 - w / 2 + P.EMOJI + 18 + i * (P.W + P.GAP) + P.W / 2; } };
+  }
+  /* 目标字母被切开:较大的那一半飞进盘子(两块都成了碎屑就直接进盘子) */
+  function spellCut(o, kids, mx, my) {
+    var S = G.spell;
+    if (!S || S.phase !== 'flying') return;
+    for (var j = 0; j < G.objs.length; j++) if (G.objs[j].spellTarget) { G.objs[j].spellTarget = false; G.objs[j].findTarget = false; }
+    S.phase = 'fill';
+    var big = null, i;
+    for (i = 0; i < kids.length; i++) if (!big || kids[i].area > big.area) big = kids[i];
+    if (!big) { spellFill(S.li); return; }
+    var L = spellLayout();
+    big.fly = { x0: big.x, y0: big.y, tx: L.px(S.li), ty: L.y, t: 0, a0: big.ang, s1: SPL.PLATE.LETTER / o.S, li: S.li };
+    big.safe = true; big.vx = 0; big.vy = 0; big.av = 0;
+    if (o.root) o.root.lost = true;                                               // 不参与"吃干净了"
+  }
+  /* 字母进了盘子:读字母;整词拼完 → join */
+  function spellFill(li) {
+    var S = G.spell;
+    if (!S || S.phase !== 'fill' || li !== S.li) return;
+    var spec = S.spec, W = S.word, last = S.li >= W.w.length - 1;
+    S.plates[S.li] = { at: U.now(), self: !!S.self };
+    S.letters++;
+    if (S.self) S.stars++;
+    G.score += SPL.LETTER_POINTS + (S.self ? SPL.SELF_POINTS : 0);
+    snd.sfx('star', { level: S.li + 1 });
+    var L = spellLayout();
+    fx.stars(L.px(S.li), L.y, fx.n(6, 2), spec.color.light, 60, 160, 5, 8, 0.4, 0.6, 0.3, 200);
+    S.li++;
+    if (!last) {
+      snd.say(spec.en, { lang: 'en', priority: 'char' });                          // 字母名一律读英文
+      S.phase = 'lgap'; S.gapT = SPL.LETTER_GAP;
+      return;
+    }
+    // 拼完了:逐字母 + 单词("C, A, T, cat!")。只用片段拼接,缺哪个就跳过哪个;片段还没准备好时只读单词
+    S.done.push({ w: W.w, emoji: W.emoji, zh: W.zh });
+    S.phase = 'join'; S.gapT = SPL.JOIN; S.joinAt = U.now(); S.spec = null;
+    var seq = W.w.toLowerCase().split('').concat([W.w.toLowerCase()]).filter(function (x) { return hasClip('en', x); });
+    var ok = seq.length ? snd.say(seq, { lang: 'en', priority: 'task', clipOnly: true, interrupt: true }) : false;
+    if (!ok) snd.say(W.w.toLowerCase(), { lang: 'en', priority: 'task' });
+    pwNote(G.fxLog, { t: G.t, ev: 'spell', w: W.w, seq: seq, clip: !!ok });
+    snd.sfx('correct');
+    fx.subtitle(spellCaption(true), '#FFF3B0');
+  }
+  /* 奖励:一个大号 emoji 果冻从键盘上沿抛起,切开撒纸屑;没切到也没关系 */
+  function spellBonus() {
+    var S = G.spell, W = S.word, Sz = SPL.BONUS_SIZE;
+    var spec = { id: 'word:' + W.w, char: W.emoji, emoji: true, bonus: true, code: null, shift: false, kind: 'bonus', letter: false,
+      zh: W.zh, en: W.w.toLowerCase(), sub: null, color: I.paletteColor(S.wi * 3 + 1) };
+    var tex = SP.get(spec, Sz), x0 = 640, y0 = kb.top();
+    var f = flight(x0, y0, { GRAVITY: G.D.GRAVITY, APEX_Y: [190, 240], AIR: SPL.BONUS_AIR }, Sz, function () { return 640 + U.rand(-120, 120); });
+    var poly = SP.rectPoly(tex), id = ++uid;
+    var o = {
+      id: id, type: 'char', spec: spec, tex: tex, S: Sz, x: x0, y: y0, vx: f.vx, vy: f.vy, g: f.g, yExit: f.yExit,
+      ang: 0, av: 0, swingA: 6 * DEG, swingPh: U.rand(0, Math.PI * 2),
+      poly: poly, cx: 0, cy: 0, area: U.polyArea(poly), R: Math.max(tex.w, tex.h) * 0.75,
+      hitR: tex.baseR * 1.2, guard: 0, age: 0, root: { id: id, cuts: 0 }, alpha: 1, safe: false, free: true,
+      wobT: 0, wobAmp: 0.04, wobTau: 0.6, minPiece: G.D.MIN_PIECE, cutPop: G.D.CUT_POP, guardTime: G.D.PIECE_GUARD,
+      findTarget: false, findIdx: -1, bake: null, xFix: 0, spellTarget: false
+    };
+    o.d = Math.sqrt(o.area);
+    G.objs.push(o);
+    S.bonus = o; S.bonusDone = false;
+    snd.sfx('launch', { pan: 0 });
+    return o;
+  }
+  function spellBonusCut(o, mx, my) {
+    var S = G.spell;
+    fx.stars(mx, my, fx.n(SPL.CONFETTI, 10), PW.DOT_COLORS, 160, 460, 5, 11, 0.6, 1.0, 0.5, 240);     // 纸屑
+    snd.sfx('collect');
+    if (S) S.bonusDone = true;
+  }
+  function updateSpell(dt) {
+    var S = G.spell;
+    if (S.phase === 'gap') {
+      S.gapT -= dt;
+      if (S.gapT <= 0) {
+        if (S.wi >= S.list.length - 1 && S.wi >= 0) { S.phase = 'done'; finish('done'); }
+        else spellNextWord();
+      }
+    } else if (S.phase === 'lgap') {
+      S.gapT -= dt;
+      if (S.gapT <= 0) spellAsk();
+    } else if (S.phase === 'join') {
+      S.gapT -= dt;
+      if (S.gapT <= 0) { spellBonus(); S.phase = 'bonus'; }
+    } else if (S.phase === 'bonus') {
+      if (S.bonusDone || !S.bonus || (S.bonus.dead && !S.bonusDone)) { S.phase = 'gap'; S.gapT = SPL.WORD_GAP; S.doneAt = U.now(); }
+    }
+  }
+  /* 上方的 emoji 和一排盘子(画在果冻后面) */
+  function spellDraw(ctx, now, fade, red) {
+    var S = G.spell;
+    if (!S || !S.word || !G.running) return;
+    var P = SPL.PLATE, L = spellLayout(), W = S.word, n = W.w.length, i;
+    var joinK = S.joinAt > 0 ? (now - S.joinAt) : -1;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    U.rr(ctx, L.x0 - 20, L.y - 46, L.w + 40, 92, 46);
+    ctx.fillStyle = 'rgba(20,23,61,0.6)'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(106,114,200,0.9)'; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var ek = (!red && joinK >= 0 && joinK < 0.5) ? 1 + 0.18 * Math.sin(joinK / 0.5 * Math.PI) : 1;
+    ctx.save(); ctx.translate(L.x0 + P.EMOJI / 2, L.y + 2); ctx.scale(ek, ek);
+    ctx.font = '400 ' + Math.round(P.EMOJI * 0.82) + 'px ' + SP.EMOJI; ctx.fillStyle = '#FFFFFF'; ctx.fillText(W.emoji, 0, 0);
+    ctx.restore();
+    for (i = 0; i < n; i++) {
+      var x = L.px(i), pl = S.plates[i], cur = i === S.li && (S.phase === 'ask' || S.phase === 'flying' || S.phase === 'fill' || S.phase === 'lgap');
+      ctx.beginPath(); ctx.ellipse(x, L.y + 22, P.W * 0.46, 9, 0, 0, Math.PI * 2);                // 盘子:一个浅色的椭圆托
+      ctx.fillStyle = pl ? 'rgba(255,255,255,0.30)' : 'rgba(255,255,255,0.14)'; ctx.fill();
+      ctx.lineWidth = cur ? 3 : 2; ctx.strokeStyle = cur ? '#FFF3B0' : 'rgba(255,255,255,0.5)'; ctx.stroke();
+      var sp = I.byId(W.w.charAt(i));
+      if (pl && sp) {
+        var tex = SP.get(sp, P.LETTER, I.form(sp.id)), age = now - pl.at, k = 1;
+        tex.used = now;
+        if (!red && age < 0.25) k = 1 + 0.3 * Math.sin(age / 0.25 * Math.PI);                    // 进盘子:弹一下
+        if (!red && joinK >= 0) { var jt = joinK - i * 0.09; if (jt > 0 && jt < 0.3) k = 1 + 0.28 * Math.sin(jt / 0.3 * Math.PI); }   // 拼完:依次弹一下
+        ctx.save(); ctx.translate(x, L.y - 2); ctx.scale(k, k);
+        ctx.drawImage(tex.canvas, tex.ox, tex.oy, tex.w, tex.h);
+        ctx.restore();
+        if (pl.self) { ctx.fillStyle = '#FFD166'; ctx.beginPath(); U.star4(ctx, x + P.W * 0.36, L.y - 30, 8, 3.5, 0); ctx.fill(); }   // 自己找到的:右上角一颗小星
+      } else if (S.print && sp) {                                                               // 淡淡印着的字母(6–7 岁档不印)
+        ctx.font = SP.font(38, 'latin'); ctx.fillStyle = cur ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.26)';
+        ctx.fillText(sp.char, x, L.y - 2);
+      } else if (cur) {
+        ctx.font = SP.font(30, 'latin'); ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillText('?', x, L.y - 2);
+      }
+    }
+    ctx.restore();
+  }
+  function shinyPhase(o) { return o.age * Math.PI * 2 / CFG.SHINY.ORBIT_PERIOD; }
 
   /* 键盘绘制参数(目标闪烁、空闲引导、时间到变暗) */
   G.kbOpts = function () {
     var o = { reduce: KG.reduced() };
     if (!G.running) return o;
     if (G.ending && G.ending.kind === 'time') o.alpha = 0.5;
-    var F = G.find;
+    var F = G.find || G.spell;                   // 拼一拼沿用找一找的逐级提示(当前要按的字母)
     if (F && F.spec && F.phase === 'ask' && G.t >= F.blinkFrom) {
       o.target = G.findTargetCodes(); o.targetArrow = true; o.arrowFor = o.target[0]; o.dim = true;
       o.targetShift = !!F.spec.shift;
@@ -900,6 +1188,7 @@
     var D = G.D, Id = G.idle;
     if (!D.IDLE_GUIDE || G.ending) return;
     if (G.find && G.find.phase !== 'ask') return;
+    if (G.spell && G.spell.phase !== 'ask') return;
     Id.t += dt;
     if (Id.n >= CFG.IDLE.MAX) return;
     if (Id.t < (Id.n === 0 ? CFG.IDLE.FIRST : CFG.IDLE.REPEAT)) return;
@@ -907,6 +1196,9 @@
     if (G.find) {
       G.find.blinkFrom = Math.min(G.find.blinkFrom, G.t);
       findPrompt('idle');
+    } else if (G.spell) {
+      G.spell.blinkFrom = Math.min(G.spell.blinkFrom, G.t);
+      spellSayWord('idle');
     } else {
       Id.code = 'Key' + String.fromCharCode(65 + Math.floor(Math.random() * 26));
       Id.until = G.t + CFG.IDLE.BLINK;
@@ -924,6 +1216,8 @@
     pwClear(); G.evt = null;                      // 一局结束:道具、事件全部清空
     if (G.mode === 'find') {
       if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; d.best.findV = 2; record = true; }   // 最多的"自己找到的"徽记数
+    } else if (G.mode === 'spell') {
+      if (G.spell.stars > (d.best.spellStars || 0)) { d.best.spellStars = G.spell.stars; record = true; }   // 拼一拼:最多的字母徽记数
     } else if (G.mode !== 'baby') {
       if (G.score > (d.best[G.mode] || 0)) { d.best[G.mode] = G.score; record = true; }
     }
@@ -933,7 +1227,9 @@
       mode: G.mode, kind: kind,
       score: G.score, maxCombo: G.maxCombo, sliced: G.sliced, misses: G.misses,
       newItems: G.newItems.slice(), seenList: G.seenList.slice(), record: record,
-      stars: G.find ? G.find.stars : 0, findResults: G.find ? findUnique() : [],
+      stars: G.find ? G.find.stars : (G.spell ? G.spell.stars : 0), findResults: G.find ? findUnique() : [],
+      spell: G.spell ? { words: G.spell.done.slice(), letters: G.spell.letters, total: G.spell.list.length } : null,
+      grown: G.grown.slice(), shiny: G.shinyCut,
       powerups: G.pw.got, topLevel: G.lv ? G.lv.top : 0
     });
   }
@@ -956,12 +1252,27 @@
           if (o.safeT >= CFG.BLOWN_LIFE || o.x < -150 || o.x > CFG.W + 150 || o.y < -200) { o.dead = true; continue; }
         }
         o.ang = o.swingA * Math.sin(Math.PI * 2 * o.age / CFG.SWING_PERIOD + o.swingPh) * Math.min(1, o.age / 0.4);
+        if (o.shiny && !passive) {               // 闪亮果冻:公转的小星星掉星尘(减弱动效时 fx.stardust 自己不出)
+          o.dustT -= dt;
+          if (o.dustT <= 0) {
+            o.dustT = CFG.SHINY.DUST_EVERY;
+            var sa = shinyPhase(o) + Math.floor(Math.random() * CFG.SHINY.ORBIT_N) * Math.PI * 2 / CFG.SHINY.ORBIT_N, sr = o.S * CFG.SHINY.ORBIT_R;
+            fx.stardust(o.x + Math.cos(sa) * sr, o.y + Math.sin(sa) * sr * 0.9);
+          }
+        }
         if (o.trail) {                           // 彩虹尾巴:按走过的距离记点(和帧率无关)
           var tl = o.trail.length, tdx = tl ? o.x - o.trail[tl - 2] : 0, tdy = tl ? o.y - o.trail[tl - 1] : 0, ts = EV.RAINBOW.TRAIL_STEP;
           if (!tl || tdx * tdx + tdy * tdy >= ts * ts) { o.trail.push(o.x, o.y); if (o.trail.length > EV.RAINBOW.TRAIL * 2) o.trail.splice(0, 2); }
         }
         if (o.y > o.yExit) { o.dead = true; if (!passive) onCharExit(o); }
       } else if (o.type === 'fragment') {
+        if (o.fly) {                             // 拼一拼:切开的一半飞进盘子(不受重力,不能再切)
+          var fl = o.fly; fl.t += dt;
+          var fk = U.ease.outCubic(U.clamp(fl.t / CFG.SPELL.FLY, 0, 1));
+          o.x = U.lerp(fl.x0, fl.tx, fk); o.y = U.lerp(fl.y0, fl.ty, fk) - Math.sin(fk * Math.PI) * 40; o.ang = fl.a0 * (1 - fk); o.flyS = U.lerp(1, fl.s1, fk);
+          if (fl.t >= CFG.SPELL.FLY) { o.dead = true; if (!passive) spellFill(fl.li); }
+          continue;
+        }
         o.wobT += dt; o.ang += o.av * dt;
         if (o.dying !== undefined) { o.dying += dt; if (o.dying >= CFG.POWDER_SHRINK) o.dead = true; }
         if (o.y > Math.max(CFG.PIECES.EXIT_Y, CFG.H + o.R + 10) || o.x < -400 || o.x > CFG.W + 400) { o.dead = true; if (o.dying === undefined && o.root) o.root.lost = true; }   // 有碎片掉出屏幕:这个字符不算"吃干净"
@@ -1022,6 +1333,7 @@
     pwUpdate(dt);
     evtUpdate(dt);
     if (G.find && G.running) updateFind(dt);
+    if (G.spell && G.running) updateSpell(dt);
     fx.update(dt, G.D.GRAVITY);
     if (!G.running) return;
     // 一局时长
@@ -1046,6 +1358,7 @@
     var objs = G.objs, fade = 1, red = KG.reduced();
     if (G.ending && (G.ending.kind === 'hearts' || G.ending.kind === 'bomb')) fade = 1 - U.ease.inQuad(U.clamp(G.ending.t / CFG.HEARTS_FADE, 0, 1));
     evtDraw(ctx, now, fade, red);              // 事件的格子、标题、彩虹尾巴:画在果冻后面
+    spellDraw(ctx, now, fade, red);            // 拼一拼:上方的 emoji 和盘子,也画在果冻后面
     for (var i = 0; i < objs.length; i++) {
       var o = objs[i];
       if (o.dead) continue;
@@ -1071,11 +1384,20 @@
           ctx.beginPath(); ctx.arc(0, 0, o.S * 0.65 * ap, 0, Math.PI * 2); ctx.stroke();
           ctx.restore();
         }
+        if (o.shiny) {                           // 闪亮果冻:4 颗小四角星绕字公转(减弱动效时静止)
+          var SH = CFG.SHINY, sph = red ? Math.PI / 4 : shinyPhase(o), srr = o.S * SH.ORBIT_R * ap;
+          ctx.fillStyle = SH.COLOR;
+          for (var si = 0; si < SH.ORBIT_N; si++) {
+            var san = sph + si * Math.PI * 2 / SH.ORBIT_N;
+            ctx.beginPath(); U.star4(ctx, Math.cos(san) * srr, Math.sin(san) * srr * 0.9, SH.STAR_R, SH.STAR_R * 0.44, san); ctx.fill();
+          }
+        }
         ctx.rotate(o.ang);
         ctx.scale(ap * (1 + w), ap * (1 - w));
         ctx.drawImage(o.tex.canvas, o.tex.ox, o.tex.oy, o.tex.w, o.tex.h);
       } else {
         ctx.rotate(o.ang);
+        if (o.flyS) ctx.scale(o.flyS, o.flyS);
         if (o.dying !== undefined) { var ds = 1 - U.ease.inQuad(Math.min(1, o.dying / CFG.POWDER_SHRINK)); ctx.scale(ds, ds); }
         else if (w) ctx.scale(1 + w, 1 - w);
         if (o.bake) {
@@ -1108,7 +1430,7 @@
   }
   function pwClear() { if (!G.pw) return; G.pw.bubble = null; G.pw.rain = null; G.pw.act = { slow: 0, big: 0, double: 0, shield: 0 }; }
   function pwOn(kind) { return !!G.pw && G.pw.act[kind] > 0; }
-  function pwEnabled() { return G.mode !== 'find' && KG.store.data.settings.powerups !== false; }
+  function pwEnabled() { return G.mode !== 'find' && G.mode !== 'spell' && KG.store.data.settings.powerups !== false; }
   function pwKinds() { return G.mode === 'auto' ? PW.AUTO : (G.mode === 'baby' ? PW.PLAIN : PW.ORDER); }
   function pwNote(list, e) { list.push(e); if (list.length > 300) list.shift(); }
   pwReset();
@@ -1398,7 +1720,7 @@
       else { E.outT += dt; if (E.outT >= EV.COUNT.STAY) G.evt = null; }
       return;
     }
-    if (G.mode === 'find' || G.ending || G.t < G.evtNext) return;
+    if (G.mode === 'find' || G.mode === 'spell' || G.ending || G.t < G.evtNext) return;
     if (G.pw.bubble || G.pw.rain) return;                     // 有礼物泡泡、果冻雨时不开事件
     var kinds = evtKinds();
     if (!kinds.length) { G.evtNext = Infinity; return; }
