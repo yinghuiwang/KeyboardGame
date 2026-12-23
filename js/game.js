@@ -45,6 +45,7 @@
     G.lastThrow = -9; G.keyLast = {}; G.lastHadBomb = false;
     G.seen = {}; G.seenList = []; G.newItems = [];
     G.cutLog = []; G.lastCrit = -9; G.multiUntil = -9;
+    G.sweepT = 0; G.lastSweep = -9; G.wordSaid = {}; G.lastWordSay = -99; G.cleans = 0; G.fxLog = [];
     G.autoT = G.D.AUTO ? G.D.AUTO.START : 0;
     G.autoM = mode === 'auto' ? { t: CFG.AUTO_MODE.FIRST, phase: 'single', left: autoSingles(false), n: 0, i: 0, prev: null, dir: 0, log: [] } : null;   // 自动抛模式:波次计时
     G.lv = mode === 'auto' ? { score: 1, ease: 0, eff: 1, top: 1, missRun: 0, hitRun: 0, sprint: false, log: [] } : null;                     // 自动抛模式:速度等级
@@ -236,6 +237,7 @@
       fx.powder(o.x, o.y, col, true);
       snd.sfx('powder', { pan: pan(o.x) });
       award(o, false, seg.speed, o.x, o.y, true);
+      checkClean(o);
       return;
     }
     var ca = Math.cos(-o.ang), sa = Math.sin(-o.ang);
@@ -278,6 +280,7 @@
       child.x = wp.x; child.y = wp.y;
       if (area < CFG.CUT.TINY_AREA) { fx.powder(wp.x, wp.y, col, false); continue; }
       if (covs[k].n === 0) continue;                     // 仍然全透明的边角料(极少),直接丢弃
+      if (covs[k].n <= CFG.CUT.CRUMB_N) { fx.powder(wp.x, wp.y, col, false); continue; }   // 几乎看不见的碎屑:直接化粉(否则切不动、也挡住"吃干净了")
       var sep = U.rand(CFG.CUT.SEP[0], CFG.CUT.SEP[1]);
       child.vx = o.vx + wnx * side * sep + dx * along;
       child.vy = o.vy + wny * side * sep + dy * along - (whole ? o.cutPop : 0);
@@ -292,6 +295,24 @@
     fx.juice(mx, my, wnx, wny, whole ? 14 : (o.d > 60 ? 10 : (o.d >= 24 ? 6 : 3)), col);
     if (whole && !red) fx.stars(mx, my, 3, '#FFF3B0', 80, 200, 8, 8, 0.5, 0.5, 0.4, 180);
     award(o, whole, seg.speed, mx, my, false);
+    checkClean(o, mx, my);                       // 两块都是碎屑、直接化粉的情况
+  }
+
+  /* "吃干净了":同一个字符的最后一块碎片化成糖粉,且没有任何碎片掉出屏幕(root.lost) */
+  function checkClean(o, x, y) {
+    var root = o.root, objs = G.objs, i, q;
+    if (!root || root.lost || root.clean || G.ending) return;
+    for (i = 0; i < objs.length; i++) {
+      q = objs[i];
+      if (q.root === root && !q.dead && q.dying === undefined) return;       // 还有没化粉的
+    }
+    root.clean = true; G.cleans++;
+    if (x === undefined) { x = o.x; y = o.y; }
+    fx.clean(x, y, o.spec);
+    snd.sfx('clean', { pan: pan(x) });
+    var K = CFG.JUICE.CLEAN, n = K.BONUS * (pwOn('double') ? CFG.POWER.ITEMS.double.k : 1);
+    if (n > 0) { G.score += n; if (!G.hideScore()) fx.score(x, y - 34, n, o.spec.color); }
+    pwNote(G.fxLog, { t: G.t, ev: 'clean', id: o.spec.id, pts: n });
   }
 
   function comboMult(n) {
@@ -302,7 +323,7 @@
 
   /* 一刀的计分、连击、暴击、图鉴、联想词 */
   function award(o, whole, speed, mx, my, powder) {
-    var S = CFG.SCORE, root = o.root, now = G.t, spec = o.spec;
+    var S = CFG.SCORE, J = CFG.JUICE, root = o.root, now = G.t, spec = o.spec;
     var n = ++root.cuts;
     G.combo++; G.comboT = G.D.COMBO_WINDOW;
     if (G.combo > G.maxCombo) G.maxCombo = G.combo;
@@ -342,16 +363,42 @@
           KG.store.save();
         }
       }
-      if ((spec.letter || spec.kind === 'digit') && !spec.shift) { fx.word(spec, mx, my); snd.sfx('word'); }
+      if ((spec.letter || spec.kind === 'digit') && !spec.shift) {
+        fx.word(spec, mx, my, (G.diff === 'baby' || G.diff === 'easy') ? CFG.WORD.STAY_SLOW : CFG.WORD.STAY);
+        snd.sfx('word');
+      }
+      // 切中点亮键位(上档符号同时亮 Shift);减弱动效时保留
+      if (kb.onPage(spec.code, spec.shift)) {                                              // 紧凑键盘:只点亮当前页上的
+        if (!kb.isHeld(spec.code)) kb.flash(spec.code, 'auto', J.CUT_FLASH);               // 还按着的键保持按下的样子
+        if (spec.shift && !kb.compact && !kb.isHeld('ShiftLeft')) kb.flash('ShiftLeft', 'auto', J.CUT_FLASH);
+      }
+      if (!o.findTarget) sayWord(spec);                  // 找一找答对的那一刀不读(让给表扬语)
     }
+    if ((showFx || J.SWEEP_COMBOS.indexOf(G.combo) >= 0) && now - G.lastSweep >= J.SWEEP_GAP) {     // 两次扫光至少隔 1 秒(护眼:每个键每秒最多亮一次)
+      G.sweepT = J.SWEEP; G.lastSweep = now; pwNote(G.fxLog, { t: G.t, ev: 'sweep', combo: G.combo, crit: showFx }); }
     G.score += pts + extra;
     if (!G.hideScore()) fx.score(mx, my, pts + extra, spec.color);
-    snd.sfx('slice', { level: G.combo, size: whole ? 1 : U.clamp(o.d / (o.S || 100), 0.05, 0.95), pan: pan(mx) });
+    snd.sfx('slice', { level: G.combo, size: whole ? 1 : U.clamp(o.d / (o.S || 100), 0.05, 0.95), speed: U.clamp((speed || 0) / G.D.CRIT_SPEED, 0, 1), pan: pan(mx) });
     if (CFG.SCORE.COMBO_TIERS.indexOf(G.combo) >= 0) snd.sfx('combo', { level: G.combo });
     if (showFx) { fx.crit(mx, my); snd.sfx('crit'); }
     fx.comboSet(G.combo);
     if (whole && o.findTarget && G.find && o.findIdx === G.find.idx && (G.find.phase === 'flying' || G.find.phase === 'ask')) findComplete(mx, my);
     pwAfterCut(whole);
+  }
+
+  /* 字母整字符第一刀:读"A, Apple"。每个字母每局一次;全局最小间隔;朗读通道空闲、场上剩余整字符不超过 1 个才读;
+     只用预生成片段(没有就不读)。联想词和图鉴详情一样读英文单词;字母名按界面语言的现有读法。 */
+  function sayWord(spec) {
+    if (!spec.letter || spec.shift || G.wordSaid[spec.id]) return;
+    var W = (KG.WORDS || {})[spec.id], A = KG.audio;
+    if (!W || !A || !A.speechBusy || G.t - G.lastWordSay < CFG.WORD.SAY_GAP) return;
+    var left = 0, i;
+    for (i = 0; i < G.objs.length; i++) { var q = G.objs[i]; if (!q.dead && q.type === 'char' && !q.safe) left++; }
+    if (left > CFG.WORD.SAY_MAX_CHARS || A.speechBusy()) return;
+    // 一条里只能有一种语言的片段:字母名和单词都用英文片段(英文字母名两种界面语言下本来就读英文)
+    var ok = snd.say([spec.en, W.en], { lang: 'en', priority: 'char', onlyIfIdle: true, clipOnly: true });
+    pwNote(G.fxLog, { t: G.t, ev: 'say', id: spec.id, ok: !!ok });
+    if (ok) { G.wordSaid[spec.id] = 1; G.lastWordSay = G.t; }
   }
 
   /* ================= 爱心、遗漏、嘭嘭球 ================= */
@@ -369,7 +416,7 @@
     snd.sfx('bomb', { pan: pan(o.x) });
     if (G.ending) return;                         // 时间到之后的等待期:只冒烟,不扣心、不结束
     G.pw.streak = 0;                              // 碰了嘭嘭球:连续切中清零
-    if (pwOn('shield')) return;                   // 保护罩:照常"噗"掉,不扣心、不结束、不吹走别的
+    if (pwOn('shield')) { shieldBlock(o.x, o.y); return; }   // 保护罩:照常"噗"掉,不扣心、不结束、不吹走别的
     if (G.D.BOMB_ENDS) {
       G.combo = 0; fx.comboSet(0);
       G.ending = { kind: 'bomb', t: 0 }; snd.hush();
@@ -398,8 +445,18 @@
     G.misses++;
     G.pw.streak = 0;
     snd.sfx('miss', { pan: pan(o.x) });
-    if (pwOn('shield')) return;                   // 保护罩:遗漏不扣心
+    if (G.D.MISS_HEART === false) return;         // 简单档:漏掉只播"溜走了",不扣心(爱心只因嘭嘭球减少)
+    if (G.D.MISS_SAFE_TIME && G.t < G.D.MISS_SAFE_TIME) return;   // 普通档:开局 30 秒内遗漏不扣心
+    if (pwOn('shield')) { shieldBlock(o.x, CFG.H); return; }      // 保护罩:遗漏不扣心
     if (G.grace <= 0) { loseHeart(); G.grace = G.D.MISS_GRACE; }
+  }
+  /* 保护罩挡下一次:蓝色气浪 + 短音(状态提示,减弱动效时保留) */
+  function shieldBlock(x, y) {
+    var R = PW.SHIELD_RING;
+    x = U.clamp(x, R.R, CFG.W - R.R); y = U.clamp(y, R.R, Math.min(R.Y_MAX, kb.top() - 10));
+    fx.ring(x, y, R.R, R.DUR, R.COLOR, 8, 0.9);
+    snd.sfx('shield', { pan: pan(x) });
+    pwNote(G.fxLog, { t: G.t, ev: 'shield', x: x, y: y });
   }
 
   /* ================= 自动抛出 ================= */
@@ -756,6 +813,7 @@
       o.targetShift = !!F.spec.shift;
       if (!F.paged) { F.paged = true; kb.showFor(F.spec.code, F.spec.shift); }   // 开始闪烁提示时再确保一次在目标页(孩子可能翻走了)
     } else if (G.idle && G.idle.code && G.idle.until > G.t) o.guide = G.idle.code;
+    if (G.sweepT > 0 && !o.reduce && !o.dim && !G.ending) o.sweep = (1 - G.sweepT / CFG.JUICE.SWEEP) * 1.18;   // 连击 6/10/20、暴击:键盘扫光(纯装饰)
     return o;
   };
 
@@ -823,7 +881,7 @@
       } else if (o.type === 'fragment') {
         o.wobT += dt; o.ang += o.av * dt;
         if (o.dying !== undefined) { o.dying += dt; if (o.dying >= CFG.POWDER_SHRINK) o.dead = true; }
-        if (o.y > Math.max(CFG.PIECES.EXIT_Y, CFG.H + o.R + 10) || o.x < -400 || o.x > CFG.W + 400) o.dead = true;
+        if (o.y > Math.max(CFG.PIECES.EXIT_Y, CFG.H + o.R + 10) || o.x < -400 || o.x > CFG.W + 400) { o.dead = true; if (o.dying === undefined && o.root) o.root.lost = true; }   // 有碎片掉出屏幕:这个字符不算"吃干净"
       } else {
         if (o.burst >= 0) {
           o.burst += dt;
@@ -869,6 +927,7 @@
     }
     G.t += dt;
     if (G.grace > 0) G.grace -= dt;
+    if (G.sweepT > 0) G.sweepT -= dt;
     if (G.combo > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.combo = 0; fx.comboSet(0); } }
     processSegments();                      // 先结算本帧切割
     physics(pwOn('slow') ? dt * CFG.POWER.ITEMS.slow.k : dt, false);          // 再判遗漏(慢慢来:只把物理的时间步长减半)
@@ -1047,6 +1106,7 @@
     pwNote(G.pw.log, { t: G.t, ev: 'pop', kind: b.kind });
     snd.sfx('itemGet', { pan: pan(b.x) });
     fx.stars(b.x, b.y, fx.n(18, 8), PW.DOT_COLORS, 160, 380, 5, 10, 0.5, 0.9, 0.5, 240);
+    if (!KG.reduced()) fx.ring(b.x, b.y, PW.POP_RING.R, PW.POP_RING.DUR, it.color, 7, 0.8);     // 一圈道具色气浪(纯装饰)
     if (it.dur) G.pw.act[b.kind] = it.dur;                      // 持续类:同类再得只刷新时长,不叠加(先生效,浮字好避开 HUD 图标条)
     fx.itemText(b.x, b.y, it.icon, pwName(b.kind), it.color);
     fx.subtitle(it.icon + ' ' + pwName(b.kind), it.color);
@@ -1100,7 +1160,7 @@
   }
   function pwUpdate(dt) {
     var S = G.pw, B = PW.BUBBLE, k;
-    for (k in S.act) if (S.act[k] > 0) { S.act[k] -= dt; if (S.act[k] <= 0) { S.act[k] = 0; pwNote(S.log, { t: G.t, ev: 'end', kind: k }); } }
+    for (k in S.act) if (S.act[k] > 0) { S.act[k] -= dt; if (S.act[k] <= 0) { S.act[k] = 0; pwNote(S.log, { t: G.t, ev: 'end', kind: k }); if (!G.ending) snd.sfx('itemEnd'); } }
     S.tint += ((S.act.slow > 0 ? 1 : 0) - S.tint) * Math.min(1, dt * 4);     // 蓝色晕影缓缓进出,不闪
     var b = S.bubble;
     if (b) {
@@ -1124,7 +1184,7 @@
     if (!G.pw || !G.running) return out;
     for (var i = 0; i < PW.ORDER.length; i++) {
       var k = PW.ORDER[i], it = PW.ITEMS[k];
-      if (it.dur && G.pw.act[k] > 0) out.push({ kind: k, icon: it.icon, color: it.color, left: G.pw.act[k], frac: G.pw.act[k] / it.dur });
+      if (it.dur && G.pw.act[k] > 0) out.push({ kind: k, icon: it.icon, color: it.color, left: G.pw.act[k], frac: G.pw.act[k] / it.dur, ending: G.pw.act[k] <= PW.END_WARN });
     }
     return out;
   };

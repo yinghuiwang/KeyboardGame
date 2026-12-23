@@ -378,6 +378,13 @@
       var tag = c.querySelector('.tag');
       if (last && !tag) { tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = t('menu.last'); c.appendChild(tag); }
       else if (!last && tag) c.removeChild(tag);
+      // 该模式的最好成绩(小字;没有记录就不显示;宝宝模式没有纪录)
+      var mode = c.getAttribute('data-mode'), bv = mode === 'find' ? d.best.findStars : (mode === 'baby' ? 0 : (d.best[mode] || 0));
+      var be = c.querySelector('.best');
+      if (bv > 0) {
+        if (!be) { be = document.createElement('div'); be.className = 'best'; c.appendChild(be); }
+        be.innerHTML = '<span class="em">' + (mode === 'find' ? '⭐' : '🏆') + '</span><span class="num">' + bv + '</span>';
+      } else if (be) c.removeChild(be);
     }
     $('cdxBadge').textContent = I.litCount();
     if (d.first) {
@@ -419,7 +426,7 @@
   ui.discover = function (id) { ui.sessionNew[id] = 1; hud.toastQ.push(id); };
   ui.hudReset = function () {
     hud.tbShow = null; hud.tbOp = null; hud.tbF = null;
-    hud.pwKey = null; hud.pwF = []; $('pwBar').innerHTML = '';
+    hud.pwKey = null; hud.pwF = []; hud.pwE = []; $('pwBar').innerHTML = '';
     hud.lvKey = null; hud.lv = null; $('lvChip').style.display = 'none'; $('lvChip').classList.remove('bump'); $('timebar').classList.remove('sprint');
     hud.hearts = -1; hud.total = -1; hud.cap = null; hud.dots = ''; hud.findKey = ''; hud.toastQ = []; hud.toastOn = false; hud.toastUntil = 0;
     $('toast').classList.remove('on'); $('findCard').className = ''; $('hearts').innerHTML = ''; $('dots').innerHTML = '';
@@ -459,11 +466,14 @@
       var ph = '';
       for (i = 0; i < act.length; i++) ph += '<div class="pw" data-k="' + act[i].kind + '" style="--c:' + act[i].color + '"><svg viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="28"/><circle class="arc" cx="32" cy="32" r="28" pathLength="100"/></svg><span class="em">' + act[i].icon + '</span></div>';
       bar.innerHTML = ph;
-      hud.pwF = [];
+      bar.style.setProperty('--pd', (1 / CFG.POWER.END_PULSE_HZ).toFixed(3) + 's'); bar.style.setProperty('--pk', CFG.POWER.END_PULSE_K);
+      hud.pwF = []; hud.pwE = [];
     }
     for (i = 0; i < act.length; i++) {
       var pf = Math.round(U.clamp(act[i].frac, 0, 1) * 100);
       if (hud.pwF[i] !== pf) { hud.pwF[i] = pf; bar.children[i].querySelector('.arc').setAttribute('stroke-dasharray', pf + ' 100'); }
+      var pe = !!act[i].ending;                                             // 最后 1.5 秒:图标缩放脉冲(状态提示,减弱动效时保留)
+      if (!!hud.pwE[i] !== pe) { hud.pwE[i] = pe; bar.children[i].classList.toggle('ending', pe); }
     }
     // 自动抛:速度等级(小火箭 + Lv.N + 到下一级的进度);最后冲刺时时间条变色、轻微脉动
     var AI = G.autoInfo(), lvKey = AI ? AI.lv + '|' + Math.round(AI.frac * 50) + '|' + (AI.sprint ? 1 : 0) : '';
@@ -546,6 +556,34 @@
 
   /* ---------- 结算 ---------- */
   var res = null;
+  /* "下一个小目标":只给一条。优先级:某个图鉴组只差 NEAR 个以内 → 离本模式最高纪录不远(≥ BEST_RATIO、没破纪录)→ 下一局试试找到 X。
+     返回 {kind, html, ids}。prevBest = 这一局之前的最好成绩。 */
+  function grayCap(id) { return capHtml(id, '').replace('class="keycap ', 'class="keycap gray '); }
+  function nextGoal(sum) {
+    var K = CFG.JUICE.GOAL, c = KG.store.data.codex, groups = I.groups(), best = null, i, en = KG.i18n.en();
+    groups.forEach(function (g) {
+      var un = g.items.filter(function (id) { return !(c[id] > 0) && I.byId(id); });
+      if (un.length >= 1 && un.length <= K.NEAR && (!best || un.length < best.un.length)) best = { g: g, un: un };
+    });
+    if (best) {
+      return { kind: 'group', ids: best.un, html: t('goal.group', { caps: best.un.map(grayCap).join(en ? ' ' : '<i>、</i>'), group: best.g.title }) };
+    }
+    var d = KG.store.data, find = sum.mode === 'find', cur = find ? sum.stars : sum.score, top = find ? d.best.findStars : (d.best[sum.mode] || 0);
+    if (sum.mode !== 'baby' && !sum.record && top > 0 && cur >= top * K.BEST_RATIO) {
+      var gap = Math.max(1, top - cur);
+      return { kind: 'best', n: gap, html: t(find ? (gap === 1 ? 'goal.bestStar' : 'goal.bestStars') : (gap === 1 ? 'goal.bestOne' : 'goal.best'), { n: '<b class="num">' + gap + '</b>' }) };
+    }
+    var pick = null;
+    for (i = 0; i < groups.length && !pick; i++) {                 // 先字母、再数字、符号、功能键:取一个还没点亮的
+      var un2 = groups[i].items.filter(function (id) { return !(c[id] > 0) && I.byId(id); });
+      if (un2.length) pick = un2[Math.floor(Math.random() * un2.length)];
+    }
+    if (pick) return { kind: 'try', ids: [pick], html: t('goal.try', { caps: grayCap(pick) }) };
+    var low = null;                                                // 全部点亮:取切中次数最少的
+    groups.forEach(function (g) { g.items.forEach(function (id) { if (I.byId(id) && (low === null || (c[id] || 0) < (c[low] || 0))) low = id; }); });
+    return low ? { kind: 'again', ids: [low], html: t('goal.try', { caps: capHtml(low, '') }) } : null;
+  }
+  ui.debugGoal = nextGoal;
   ui.showResult = function (sum) {
     var el = $('result'), h = [], i, mid = '';
     var big, target;
@@ -596,6 +634,8 @@
       if (pwn) nr += '<span class="pwgot"><span class="em">🎁</span> ' + t('result.power', { n: pwn }) + '</span>';
       h.push(nr + '</div>');
     }
+    var goal = nextGoal(sum);
+    if (goal) h.push('<div class="goal" data-kind="' + goal.kind + '"><span class="em">🎯</span> ' + goal.html + '</div>');
     h.push('<div class="btn primary" id="btnAgain"><span class="em">🔁</span>&nbsp;' + t('result.again') + '</div><div class="btn secondary" id="btnMenu2"><span class="em">🏠</span>&nbsp;' + t('result.home') + '</div>');
     el.innerHTML = h.join('');
     el.classList.add('locked');

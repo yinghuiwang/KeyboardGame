@@ -93,9 +93,28 @@
     floats.push({ kind: 'puff', x: x, y: y, age: 0, dur: 0.72 });
     if (!red) {
       fx.shake(6, 0.22, 4);
-      rings.push({ x: x, y: y, age: 0, dur: 0.4 });
+      fx.ring(x, y, 320, 0.4, '#D7CBFF');
     }
   };
+  /* 一圈向外扩散的气浪:半径 0→R,dur 秒内淡出(嘭嘭球、保护罩、戳破礼物泡泡共用) */
+  fx.ring = function (x, y, R, dur, color, lw, alpha) {
+    rings.push({ x: x, y: y, age: 0, dur: dur || 0.4, R: R || 320, color: color || '#D7CBFF', lw: lw || 8, a: alpha || 0 });   // a > 0:起始透明度,按时间线性淡出(小气浪用,看得清)
+    if (rings.length > 8) rings.shift();
+  };
+  fx.debugRings = function () { return rings.map(function (r) { return { x: r.x, y: r.y, R: r.R, dur: r.dur, color: r.color, age: r.age }; }); };
+  /* "吃干净了":一圈该字符主色的四角星向外散开 + 一个小号字符上飘淡出 */
+  fx.clean = function (x, y, spec) {
+    var K = CFG.JUICE.CLEAN, n = budget(fx.n(K.STARS, K.STARS_REDUCED)), ph = U.rand(0, Math.PI * 2);
+    for (var i = 0; i < n; i++) {
+      var a = ph + i * Math.PI * 2 / n, v = U.rand(K.STAR_V[0], K.STAR_V[1]);
+      add({ x: x + Math.cos(a) * 14, y: y + Math.sin(a) * 14, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gk: 0, drag: 0.05, life: K.STAR_LIFE, r: U.rand(K.STAR_R[0], K.STAR_R[1]), color: i % 3 === 2 ? spec.color.light : spec.color.main, shape: 's', rot: a, vr: 180 * DEG });
+    }
+    floats.push({ kind: 'clean', x: U.clamp(x, 40, CFG.W - 40), y: Math.max(y, 90), text: spec.char, font: (spec.letter || spec.kind === 'digit') ? 'num' : 'sym', color: spec.color.main, age: 0, dur: K.DUR });
+    if (floats.length > 40) floats.shift();
+    cleanN++;
+  };
+  var cleanN = 0;
+  fx.debugClean = function () { return cleanN; };
   fx.stardust = function (x, y) {
     if (KG.reduced() || P.length > CFG.MAX_PARTICLES - 40) return;
     var a = U.rand(0, Math.PI * 2), v = U.rand(20, 60);
@@ -270,11 +289,11 @@
   }
 
   fx.debugBubbles = function () { return bubbles.filter(function (q) { return q.kill < 0; }).map(sweptRect); };
-  fx.word = function (spec, x, y) {
+  fx.word = function (spec, x, y, stay) {
     var W = (KG.WORDS || {})[spec.id];
     if (!W) return;
     var deep = U.mix(spec.color.main, spec.color.dark, 0.5);
-    var b = { spec: spec, W: W, deep: deep, sx: x, sy: y, age: 0, dur: CFG.WORD.STAY, kill: -1 };
+    var b = { spec: spec, W: W, deep: deep, sx: x, sy: y, age: 0, dur: stay || CFG.WORD.STAY, kill: -1 };
     if (spec.letter) {
       mctx.font = SP.font(44, 'num'); var w1 = mctx.measureText(spec.char).width;
       mctx.font = SP.font(36, 'num'); var w2 = mctx.measureText(spec.char.toLowerCase()).width;
@@ -358,8 +377,8 @@
     }
     for (i = 0; i < rings.length; i++) {
       var rg = rings[i]; t = U.ease.outCubic(rg.age / rg.dur);
-      ctx.globalAlpha = 0.5 * (1 - t); ctx.lineWidth = 8 - 6 * t; ctx.strokeStyle = '#D7CBFF';
-      ctx.beginPath(); ctx.arc(rg.x, rg.y, 320 * t, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = rg.a ? rg.a * (1 - rg.age / rg.dur) : 0.5 * (1 - t); ctx.lineWidth = rg.lw - (rg.lw - 2) * t; ctx.strokeStyle = rg.color;
+      ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.R * t, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.lineCap = 'round';
     for (i = 0; i < flashes.length; i++) {
@@ -456,6 +475,10 @@
         ctx.globalAlpha = f.a0 * (1 - t);
         ctx.font = SP.font(f.size, 'num');
         strokeFill(ctx, f.text, f.x, f.y - 44 * U.ease.outCubic(t), f.color, C.ink, 4);
+      } else if (f.kind === 'clean') {                       // "吃干净了":小号字符上飘淡出
+        ctx.globalAlpha = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.35) / 0.65);
+        ctx.font = SP.font(CFG.JUICE.CLEAN.CHAR_SIZE, f.font);
+        strokeFill(ctx, f.text, f.x, f.y - CFG.JUICE.CLEAN.RISE * U.ease.outCubic(t), f.color, C.ink, 6);
       } else if (f.kind === 'item') {
         var si = red ? 1 : (f.age < 0.16 ? 0.5 + 0.6 * (f.age / 0.16) : (f.age < 0.26 ? 1.1 - 0.1 * (f.age - 0.16) / 0.1 : 1));
         ctx.globalAlpha = f.age > f.dur - 0.3 ? Math.max(0, (f.dur - f.age) / 0.3) : Math.min(1, f.age / 0.08);

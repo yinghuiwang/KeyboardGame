@@ -35,12 +35,14 @@
       easy: {
         GRAVITY: 260, APEX_Y: [140, 260], SPREAD_X: 180, CHAR_SIZE: 170, HIT_SCALE: 1.15,
         SWING: 8, CUT_POP: 80, MAX_CHARS: 3, THROW_GAP: 0.15, HEARTS: 5, MISS: true, MISS_GRACE: 2.0,
+        MISS_HEART: false,         // 简单档不惩罚探索:漏掉的果冻只播“溜走了”,不扣心(爱心只因嘭嘭球减少)
         BOMB_P: 0.05, MAX_BOMBS: 1, BOMB_SIZE: 110, BOMB_ENDS: false, BOMB_NO_REPEAT: true, AUTO: null, ROUND_TIME: 180,
         COMBO_WINDOW: 1.5, CRIT_SPEED: 1800, MIN_PIECE: 14, PIECE_GUARD: 0.10, IDLE_GUIDE: true
       },
       normal: {
         GRAVITY: 480, APEX_Y: [110, 280], SPREAD_X: 260, CHAR_SIZE: 130, HIT_SCALE: 1.0,
         SWING: 12, CUT_POP: 40, MAX_CHARS: 5, THROW_GAP: 0.12, HEARTS: 3, MISS: true, MISS_GRACE: 1.5,
+        MISS_SAFE_TIME: 30,        // 普通档开局 30 秒内遗漏不扣心
         BOMB_P: 0.10, MAX_BOMBS: 2, BOMB_SIZE: 100, BOMB_ENDS: false,
         AUTO: { START: 8, KIND: 'range', LO: 6, HI: 10, STEP_EVERY: 60, STEP: 1, MIN_LO: 3, MIN_HI: 5, DOUBLE_P: 0, DOUBLE_AFTER: 0, POOL: 'alnum' },
         ROUND_TIME: 0,
@@ -161,10 +163,13 @@
         big:       { icon: '🔍', color: '#B6F09C', w: 3, dur: 8, k: 1.35 },    // 新抛出的整字符尺寸 ×1.35
         double:    { icon: '⭐', color: '#FFD166', w: 3, dur: 8, k: 2 },       // 得分 ×2(保底刀除外)
         shield:    { icon: '🛡️', color: '#8FB8FF', w: 3, dur: 8 },             // 遗漏、嘭嘭球不扣心不结束
-        heart:     { icon: '❤️', color: '#FF8E9A', w: 2, wFull: 0.5, bonus: 50 },   // +1 心;满心时 +50 分且权重降到 0.5
+        heart:     { icon: '❤️', color: '#FF8E9A', w: 2, wFull: 0, bonus: 50 },     // +1 心;满心时不再抽到(权重 0;测试强制掉落时改为 +50 分)
         rain:      { icon: '🌈', color: '#D7CBFF', w: 2, count: 6, gap: 0.25 },     // 依次抛 6 个安全字母
         fireworks: { icon: '🎆', color: '#FF9F45', w: 2, bonus: 30, speed: 900 }    // 场上整字符各切一刀;没有则 +30 分
       },
+      SHIELD_RING: { R: 90, DUR: 0.3, COLOR: '#8FB8FF', Y_MAX: 470 },   // 保护罩挡下遗漏/嘭嘭球:蓝色气浪(遗漏的画在键盘上沿附近)
+      POP_RING: { R: 120, DUR: 0.25 },                                  // 戳破礼物泡泡:一圈道具色气浪
+      END_WARN: 1.5, END_PULSE_HZ: 1.5, END_PULSE_K: 1.12,              // 持续道具最后 1.5 秒:HUD 图标 1.0↔1.12 缩放脉冲(1.5Hz)
       SLOW_TINT: 0.14,          // 慢慢来期间的蓝色边缘晕影透明度(≤ 0.2)
       DOT_COLORS: ['#FFD166', '#FF8FB8', '#8FB8FF', '#B6F09C', '#D7CBFF', '#FF9F45', '#A9E4FA', '#FFF3B0']
     },
@@ -192,6 +197,7 @@
       ALONG_K: 0.15, ALONG_MAX: 150,
       SPIN: [2, 6],             // 角速度增量 rad/s
       TINY_AREA: 4,             // 小于 4 lu² 直接化粉
+      CRUMB_N: 2,               // 切出的小块里看得见的果冻不超过 2 个采样格(贴图宽的 1/36 见方):直接化粉
       MIN_HIT_K: 0.35           // 命中圆半径下限 = CHAR_SIZE × 0.35
     },
     PIECES: { MAX: 150, SMALL_D: 40, BAKE_MIN_D: 24, EXIT_Y: 780 },
@@ -211,7 +217,21 @@
     },
     IDLE: { FIRST: 10, REPEAT: 20, MAX: 3, BLINK: 3 },
     REST: { SECONDS: 20, AWAY_RESET: 300 },
-    WORD: { STAY: 1.5, MAX: 2 },
+    WORD: {
+      STAY: 1.5, MAX: 2,
+      STAY_SLOW: 2.5,           // 宝宝/简单档(含找一找)联想词气泡停留 2.5 秒
+      SAY_GAP: 4,               // 第一刀读“A, Apple”:全局最小间隔(秒)
+      SAY_MAX_CHARS: 1          // 场上剩余整字符不超过 1 个才读
+    },
+    /* 趣味性第一期:切中反馈 */
+    JUICE: {
+      CUT_FLASH: 0.25,          // 整字符第一刀:对应键位点亮(秒)
+      SWEEP: 0.6,               // 连击到 SWEEP_COMBOS 或暴击:键盘扫光时长(秒)
+      SWEEP_COMBOS: [6, 10, 20],
+      SWEEP_GAP: 1.0,           // 两次扫光的最小间隔(秒)
+      CLEAN: { BONUS: 5, STARS: 10, STARS_REDUCED: 4, STAR_R: [10, 13], STAR_V: [130, 170], STAR_LIFE: 0.7, CHAR_SIZE: 44, RISE: 70, DUR: 0.9 },   // “吃干净了”
+      GOAL: { NEAR: 3, BEST_RATIO: 0.8, MAX_CAPS: 3 }             // 结算页“下一个小目标”
+    },
     SUBTITLE_TIME: 1.2,
     MOD_SPEAK_GAP: 3,           // 同一个修饰键 3 秒内只读一次
     SHIFT_TAP: 0.8,

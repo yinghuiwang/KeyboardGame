@@ -56,12 +56,13 @@ The interface and the voice are available in English and Simplified Chinese. The
 - **Press to launch**: the character flies out of its own key on the on-screen keyboard, the key lights up, and its name is read aloud.
 - **Swipe to slice**: the jelly is cut along the direction of the swipe into two real halves, each keeping its part of the character.
 - **Endless slicing**: pieces can be cut again; once small enough they dissolve into sugar dust.
-- **Combos**: quick consecutive slices build a combo, and the sound climbs a pentatonic scale.
+- **Combos**: quick consecutive slices build a combo, and the sound climbs a pentatonic scale; the faster the swipe, the crisper the slice sounds. At combo 6, 10 and 20, or on a crit, a wave of light sweeps across the keyboard.
 - **Crits** (shown as "Super!"): slicing three different characters in one swipe, or a fast swipe through a whole character, doubles the score.
-- **Misses**: a whole character that falls without a single cut costs one heart; falling pieces cost nothing.
+- **Misses**: a whole character that falls without a single cut counts as a miss; falling pieces do not. In Easy a miss costs no heart (hearts are only lost to Boomballs), in Normal misses are free for the first 30 seconds, and after that, as in Challenge, a miss costs one heart.
+- **All gone!**: slice every piece of a character into sugar dust without letting any piece fall off the screen, and a ring of stars pops with a small bonus.
 - **Boomballs**: sleepy spiky balls mixed in with the characters. They cannot be sliced, and touching one costs a heart. They only puff a little smoke, with no fire and no screen flash.
 - **Power-ups**: combos and streaks of clean slices randomly release a glowing gift bubble; swipe through it to use it. A missed bubble just floats away.
-- **Word bubbles**: the first slice of a letter pops up a bubble such as A → 🍎 Apple.
+- **Word bubbles**: the first slice of a letter pops up a bubble such as A → 🍎 Apple, and when things are calm the game also says "A, Apple" (once per letter per round). The matching key lights up on every hit.
 
 ### Power-ups
 
@@ -70,19 +71,19 @@ The interface and the voice are available in English and Simplified Chinese. The
 | ⏳ Slow Motion | Everything moves at half speed for 6 seconds |
 | 🔍 Big Jellies | Newly launched characters are larger for 8 seconds |
 | ⭐ Double Stars | Double score for 8 seconds |
-| 🛡️ Shield | Misses and Boomballs cost no hearts for 8 seconds |
-| ❤️ Extra Heart | Restores one heart, or gives bonus points when hearts are full |
+| 🛡️ Shield | Misses and Boomballs cost no hearts for 8 seconds; each block shows a blue ripple |
+| ❤️ Extra Heart | Restores one heart; never drops while hearts are full |
 | 🌈 Jelly Rain | Launches six letters in a row; missing them costs nothing |
 | 🎆 Fireworks | Slices every whole character on screen at once |
 
-Baby only gets Slow Motion, Big Jellies, Jelly Rain and Fireworks, and Auto gets those plus Double Stars; Find It has no power-ups. Power-ups can be turned off in the parent settings.
+Baby only gets Slow Motion, Big Jellies, Jelly Rain and Fireworks, and Auto gets those plus Double Stars; Find It has no power-ups. A timed power-up's icon pulses shortly before it runs out. Power-ups can be turned off in the parent settings.
 
 ## Modes
 
 | Mode | Ages | What it is |
 |---|---|---|
 | Baby | 2–3 | Very slow, very large characters, no hearts or Boomballs, cannot be lost; launches characters by itself after a short idle period |
-| Easy | 4–5 | Slow, 5 hearts, a few Boomballs |
+| Easy | 4–5 | Slow, 5 hearts, a few Boomballs; missed jellies cost no hearts |
 | Normal | 5–6 | Medium speed, 3 hearts, the game occasionally launches characters by itself |
 | Hard | 6–7 | Fast, 3 hearts, the game keeps launching characters and speeds up; touching a Boomball ends the round |
 | Find It | 3–7 | Hear "Press A", find and press that key, then slice it; 10 questions per round, with stars for accuracy |
@@ -113,6 +114,7 @@ A round lasts 180 seconds in Baby, Easy and Auto.
 - **Voice**: pre-generated clips in a girl's voice. In English mode everything is read in English; in Chinese mode letters are read by their English names while digits, symbols and prompts are read in Chinese.
 - **Parent settings**: language, volume, background music, reduced motion, break reminders and more. Entering settings and leaving a round require a long press, so children do not trigger them by accident.
 - **Easy on the eyes**: dark background and no full-screen flashing; after a period of accumulated play, a break reminder appears at the end of a round.
+- **Next little goal**: the result screen suggests one small goal for the next round (for example "Find 7 9 to light up all the Numbers!"), and each mode card on the main menu shows your best result.
 - **Saved progress**: the Jelly Book, high scores and settings are stored locally in the browser.
 
 ## Keys

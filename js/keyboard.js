@@ -23,6 +23,7 @@
       st[code] = { kind: kind, t0: U.now(), until: U.now() + dur, held: false };
     },
     setKind: function (code, kind) { if (st[code]) st[code].kind = kind; },
+    isHeld: function (code) { var s = st[code]; return !!(s && s.held); },
     isLit: function (code) { var s = st[code]; return !!(s && U.now() < s.until); },
     clear: function () { st = {}; kb.shiftHeld = false; kb.sticky = false; },
     spot: function (x, y, color) { spots.push({ x: x, y: y, color: color, t0: U.now() }); },

@@ -18,6 +18,7 @@
  * sfx(name, opts)        播放音效,返回是否真的排入了声音。未知 name 静默忽略。
  * speak(text, opts)      朗读,返回是否已受理。
  * cancelSpeech()         取消正在读的和等待的。
+ * speechBusy()           【附加】朗读通道当前是否有一条在读。
  * speechAvailable        boolean。有朗读片段(js/voice-data.js)或有系统语音时为 true;两者都没有为 false。
  * music.start() / music.stop()      八音盒循环;init() 之前调用 start() 会记住,init() 后自动开始。
  * music.setScene(s)      【附加】'menu'(音乐 100%,默认)| 'game'(70%)| 'pause'(30%)。
@@ -67,6 +68,9 @@
  *   'ready'            准备音(同 'countdown')
  *   'item'             道具(礼物泡泡)出现:清脆的上行三连音
  *   'itemGet'          戳破礼物泡泡,道具生效
+ *   'clean'            "吃干净了":同一个字符的碎片全部化粉(两音钟琴)
+ *   'shield'           保护罩挡下一次遗漏或嘭嘭球
+ *   'itemEnd'          持续类道具到期(两音下行)
  *   'levelUp'          自动抛模式升到新的速度等级
  *   'timeup'           时间到(宝宝、简单的进度条走完)
  *   'finishSoft'       结算开场的轻柔版
@@ -81,6 +85,7 @@
  *        interrupt true 则打断正在读的并清空等待位,立即读
  *        priority  【附加】'task'(找一找提示)> 'char'(字符名,默认)> 'modifier'(修饰键名)> 'idle'(空闲引导)
  *        onlyIfIdle【附加】true 则只在朗读空闲时才读、不进等待位(挑战模式自动抛出的字符用)
+ *        clipOnly  【附加】true 则只用预生成片段:查不到片段就不读(返回 false),不退回系统语音(第一刀读"A, Apple"用)
  * 声音来源:优先播放 js/voice-data.js 里预生成的神经语音片段(KG.VOICE,由 tools/gen-voice.py 生成;
  *   中文 zh-CN-XiaoyiNeural 活泼女声,英文 en-US-AnaNeural 小女孩声),片段经 Web Audio 播放,
  *   受主音量、静音控制。一条里的每一段都查得到片段才用片段(如 ['请按', 'A']、'Press A'、'这是 B'
@@ -359,15 +364,19 @@
     },
     slice: function (v, t, o) {
       var level = o.level == null ? 1 : +o.level || 1;
-      var f = scaleFreq(level);
+      // 连击超过 15 级:不再钳死在最高音,而是在最高五级(11–15,C6–A6)里循环;每多循环一轮,2 倍频层加一点量
+      var cycle = 0;
+      if (level > 15) { cycle = Math.floor((level - 11) / 5); level = 11 + (level - 11) % 5; }
+      var f = scaleFreq(level);                    // 基音最高 A6 = 1760Hz
       var size = o.size == null ? 1 : clamp(o.size, 0, 1);
       var frag = size < 1;
       var vol = frag ? 0.7 : 1;
       var bright = 1 + (1 - size) * 0.5;           // 碎片越小,噪声层越亮
-      noise(v, 'bandpass', 2400 * bright, t, 0.002, 0.07, 0.10 * vol, { to: 900 * bright, glide: 0.07, q: 1.2 });
+      var sp = o.speed == null ? 0.33 : clamp(+o.speed || 0, 0, 1);   // 刀速 / 暴击速度:越快,"嚓"越亮、越长
+      var nDecay = 0.05 + 0.05 * sp;
+      noise(v, 'bandpass', (1800 + 1800 * sp) * bright, t, 0.002, nDecay, 0.10 * vol, { to: 900 * bright, glide: nDecay, q: 1.2 });
       tone(v, 'sine', f * 1.5, t, 0.003, frag ? 0.12 : 0.18, 0.22 * vol, { to: f, glide: 0.04 });
-      tone(v, 'sine', f * 2, t, 0.003, 0.09, 0.06 * vol);
-      if (level > 15) tone(v, 'sine', N.A5, t, 0.003, frag ? 0.12 : 0.18, 0.08);
+      tone(v, 'sine', f * 2, t, 0.003, 0.09, Math.min(0.08, 0.06 + 0.005 * cycle) * vol);   // 两个正弦层合计 ≤ 0.30
     },
     combo: function (v, t, o) {
       tone(v, 'triangle', scaleFreq(o.level) * 2, t, 0.005, 0.25, 0.10);
@@ -406,6 +415,17 @@
     collect: function (v, t) {
       bell(v, N.G5, t, 0.002, 0.5, 0.20);
       bell(v, N.C6, t + 0.11, 0.002, 0.5, 0.20);
+    },
+    clean: function (v, t) {                       // "吃干净了":一个字符的碎片全部化粉,两音钟琴 G5→C6
+      bell(v, N.G5, t, 0.002, 0.35, 0.12);
+      bell(v, N.C6, t + 0.09, 0.002, 0.5, 0.12);
+    },
+    shield: function (v, t) {                      // 保护罩挡下一次遗漏或嘭嘭球:短促上滑
+      tone(v, 'sine', 500, t, 0.004, 0.14, 0.10, { to: 700, glide: 0.09 });
+    },
+    itemEnd: function (v, t) {                     // 持续道具到期:两音下行 E5→C5
+      tone(v, 'sine', N.E5, t, 0.005, 0.16, 0.08);
+      tone(v, 'sine', N.C5, t + 0.12, 0.005, 0.24, 0.08);
     },
     item: function (v, t) {                        // 礼物泡泡出现:清脆的上行三连音
       bell(v, N.E6, t, 0.002, 0.25, 0.13);
@@ -493,7 +513,7 @@
     slice: 0.045, powder: 0.08, wrong: 0.15,
     launch: 0.03, combo: 0.045, hover: 0.05, button: 0.03, tick: 0.04, star: 0.03,
     miss: 0.08, word: 0.06, crit: 0.2, bomb: 0.1, heartLoss: 0.2, collect: 0.08,
-    item: 0.3, itemGet: 0.15, levelUp: 0.5
+    item: 0.3, itemGet: 0.15, levelUp: 0.5, clean: 0.25, shield: 0.2, itemEnd: 0.3
   };
   var lastPlayed = {};
 
@@ -1130,7 +1150,8 @@
       if (busy && !o.interrupt && waiting && pri < waiting.pri) return false;
 
       var clips = clipsReady() ? resolveClips(text, lang) : null;
-      var parts = synthUsable() ? buildParts(text, lang) : [];
+      if (o.clipOnly && !clips) return false;                       // 只用朗读片段:没有片段就不读,不退回系统语音
+      var parts = (!o.clipOnly && synthUsable()) ? buildParts(text, lang) : [];
       if (!clips && !parts.length) return false;
 
       if (pri === PRIORITY.modifier) {
@@ -1367,6 +1388,7 @@
     sfx: sfx,
     speak: speak,
     cancelSpeech: cancelSpeech,
+    speechBusy: function () { return !!cur; },
 
     music: {
       start: function () {
