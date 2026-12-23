@@ -236,7 +236,7 @@
     }
   };
   fx.comboY = 150;
-  function comboColor(n) { return n >= 20 ? C.combo[3] : (n >= 10 ? C.combo[2] : (n >= 6 ? C.combo[1] : C.combo[0])); }
+  function comboColor(n) { var T = CFG.SCORE.COMBO_TIERS; return n >= T[3] ? C.combo[3] : (n >= T[2] ? C.combo[2] : (n >= T[1] ? C.combo[1] : C.combo[0])); }
 
   /* ---------- 联想词气泡(认字是目的:气泡画在最上层,互不重叠,并与连击、暴击文字互相避让) ---------- */
   var CRIT_W = 400, DRIFT = 40;

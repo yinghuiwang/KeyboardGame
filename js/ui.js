@@ -102,12 +102,12 @@
     // 设置
     h.push('<div id="settings" class="panel"><h2 data-i18n="set.title"></h2><div class="rbtn soft" id="setClose">' + ICON.close + '</div>');
     var rows = [
+      ['🎂', 'set.age', seg('age', [['2-3', 'set.age.23'], ['4-5', 'set.age.45'], ['6-7', 'set.age.67']]) + '<span class="hint" id="hintAge"></span>'],
       ['🔊', 'set.volume', slider('sVol', 'volume') + '<span class="tx" data-i18n="set.mute"></span><div class="toggle" data-key="muted"><i></i></div>'],
       ['🎵', 'set.music', '<div class="toggle" data-key="music"><i></i></div>' + slider('sMus', 'musicVolume')],
       ['🗣', 'set.speech', '<div class="toggle" data-key="speech" id="tgSpeech"><i></i></div><span class="hint" id="hintSpeech"></span>'],
       ['🌐', 'set.lang', seg('lang', [['en', 'set.lang.en'], ['zh', 'set.lang.zh']]) + '<span class="hint" id="hintLang"></span>', true],
       ['🔍', 'set.findPool', seg('findPool', [['letters', 'set.findPool.letters'], ['digits', 'set.findPool.digits'], ['alnum', 'set.findPool.alnum'], ['all', 'set.findPool.all']])],
-      ['💡', 'set.findHint', seg('findHintDelay', [[0, 'set.findHint.0'], [4, 'set.findHint.4']])],
       ['🌙', 'set.reduce', seg('reduceMotion', [['auto', 'set.reduce.auto'], ['on', 'set.reduce.on'], ['off', 'set.reduce.off']])],
       ['⏰', 'set.rest', seg('restMinutes', [[10, 'set.rest.10'], [15, 'set.rest.15'], [20, 'set.rest.20'], [0, 'set.rest.0']])],
       ['🎁', 'set.power', '<div class="toggle" data-key="powerups"><i></i></div><span class="hint" data-i18n="set.power.tx"></span>'],
@@ -242,7 +242,7 @@
   function clearConfetti() { var b = $('confetti'); if (b) b.innerHTML = ''; }
 
   /* ---------- 设置控件 ---------- */
-  var NUMERIC = { findHintDelay: 1, restMinutes: 1 };
+  var NUMERIC = { restMinutes: 1 };
   function bindSlider(el) {
     var key = el.getAttribute('data-key'), trk = el.querySelector('.trk'), drag = false;
     function set(e) {
@@ -273,7 +273,8 @@
     list = root.querySelectorAll('.seg');
     for (i = 0; i < list.length; i++) {
       var key = list[i].getAttribute('data-key'), spans = list[i].children;
-      for (var j = 0; j < spans.length; j++) spans[j].classList.toggle('on', String(s[key]) === spans[j].getAttribute('data-v'));
+      var cur = key === 'age' ? KG.store.age() : String(s[key]);          // 年龄档没设过:高亮按上次模式推断出的那一档
+      for (var j = 0; j < spans.length; j++) spans[j].classList.toggle('on', cur === spans[j].getAttribute('data-v'));
     }
     list = root.querySelectorAll('.js-mute');
     for (i = 0; i < list.length; i++) list[i].innerHTML = s.muted ? ICON.sndOff : ICON.sndOn;
@@ -292,6 +293,7 @@
       else if (s.lang === 'en' && !vi.en && vi.zh) hl = t('set.noEn');
     }
     $('hintSpeech').textContent = hs; $('hintLang').textContent = hl;
+    $('hintAge').textContent = s.age ? '' : t('set.age.auto');
     $('tgSpeech').classList.toggle('disabled', !!hs);
   };
 
@@ -513,7 +515,7 @@
     // 找一找
     var F = G.find, card = $('findCard');
     if (F) {
-      var ds = F.idx + '|' + F.phase + '|' + F.results.length;
+      var ds = F.idx + '|' + F.phase + '|' + F.results.length + '|' + F.list.length;
       if (ds !== hud.dots) {
         hud.dots = ds;
         var dh = '';
@@ -526,9 +528,7 @@
       if (fk !== hud.findKey) {
         hud.findKey = fk;
         if (showOk) {
-          var st = '';
-          for (i = 0; i < F.lastStars; i++) st += '<span style="animation-delay:' + (i * 0.12) + 's">★</span>';
-          card.querySelector('.stars').innerHTML = st;
+          card.querySelector('.stars').innerHTML = '<span>✔</span>' + (F.lastSelf ? '<span style="animation-delay:.14s;color:#FFD166">★</span>' : '');   // 每题都算完成;闪烁前自己找到的多一颗星
           card.classList.add('ok', 'on');
         } else if (show) {
           var cap = card.querySelector('.cap');
@@ -589,7 +589,7 @@
     var big, target;
     var plain = sum.mode === 'baby', auto = sum.mode === 'auto';   // 宝宝:不显示分数;自动抛:得分 + 最高等级 + 认识了这些
     if (plain) { target = sum.sliced; big = '<small>' + t('result.slicedPre') + '</small><span class="n num">0</span><small>' + t(sum.sliced === 1 ? 'result.slicedPost.one' : 'result.slicedPost') + '</small>'; }
-    else if (sum.mode === 'find') { target = sum.stars; big = '<span class="em" style="font-size:72px">⭐</span> <span class="n num">0</span><small class="s44 num"> / ' + (CFG.FIND.COUNT * 3) + '</small>'; }
+    else if (sum.mode === 'find') { target = sum.stars; big = '<span class="em" style="font-size:72px">⭐</span> <span class="n num">0</span><small class="s44 num"> / ' + sum.findResults.length + '</small>'; }
     else { target = sum.score; big = '<span class="n num">0</span>'; }
     h.push('<h2>' + t(sum.kind === 'done' ? 'result.done' : 'result.over') + '</h2>' + dudu(44));
     h.push('<div class="rec"><span class="em">🎉</span> ' + t('result.record') + ' <span class="em">🎉</span></div>');
@@ -610,10 +610,9 @@
         mid += '</div>';
       }
     } else if (sum.mode === 'find') {
-      mid = '<div class="caps find">';
+      mid = '<div class="cap-title">' + t('result.findSeen') + '</div><div class="caps find">';     // "今天找到了这些朋友";自己找到的带 ★
       sum.findResults.forEach(function (r, k) {
-        var st = ''; for (var s = 0; s < r.stars; s++) st += '★';
-        mid += '<div class="fcol">' + capHtml(r.id, 'animation-delay:' + (1.3 + k * 0.07) + 's') + '<div class="st">' + st + '</div></div>';
+        mid += '<div class="fcol">' + capHtml(r.id, 'animation-delay:' + (1.3 + k * 0.07) + 's') + '<div class="st">' + (r.self ? '★' : '') + '</div></div>';
       });
       mid += '</div>';
     } else {

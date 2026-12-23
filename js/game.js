@@ -24,6 +24,8 @@
   G.start = function (mode) {
     var d = KG.store.data;
     G.mode = mode;
+    KG.store.noteMode(mode);                                  // 年龄档的推断值跟着上次玩的模式走(家长设过就用设的)
+    G.age = KG.store.age(); G.A = CFG.AGE[G.age] || CFG.AGE[CFG.AGE.DEFAULT];
     if (mode === 'find') {
       G.diff = d.lastDiff === 'baby' ? 'baby' : 'easy';
       var base = CFG.DIFF[G.diff], D = {};
@@ -37,10 +39,15 @@
     } else {
       G.diff = mode; G.D = CFG.DIFF[mode];
       d.lastDiff = mode;
+      if (mode === 'baby' && G.A.BABY_MAX_CHARS) {            // 2–3 岁档:宝宝模式同屏整字符更少
+        var Db = {};
+        Object.keys(G.D).forEach(function (k) { Db[k] = G.D[k]; });
+        Db.MAX_CHARS = G.A.BABY_MAX_CHARS; G.D = Db;
+      }
     }
     d.lastMode = mode; KG.store.save();
     G.objs = []; G.segs = [];
-    G.t = 0; G.score = 0; G.hearts = G.D.HEARTS; G.combo = 0; G.comboT = 0; G.maxCombo = 0;
+    G.t = 0; G.score = 0; G.hearts = G.D.HEARTS; G.combo = 0; G.comboT = 0; G.maxCombo = 0; G.tone = 0;
     G.sliced = 0; G.misses = 0; G.grace = 0; G.ending = null;
     G.lastThrow = -9; G.keyLast = {}; G.lastHadBomb = false;
     G.seen = {}; G.seenList = []; G.newItems = [];
@@ -53,7 +60,7 @@
     G.autoRecent = []; G.autoCount = 0; G.autoLog = [];
     G.idle = { t: 0, n: 0, until: -1, code: null };
     G.timeUpDone = false;
-    pwReset();
+    pwReset(); evtReset();
     G.running = true;
     fx.reset(); kb.clear();
     fx.comboY = mode === 'find' ? 215 : (mode === 'auto' ? CFG.AUTO_MODE.COMBO_Y : 150);
@@ -166,7 +173,8 @@
       snd.sfx('wrong');
       return 'rejected';
     }
-    launch(spec, D, opt);
+    var o = launch(spec, D, opt);
+    evtOnThrow(o, spec);
     return 'thrown';
   }
 
@@ -325,7 +333,10 @@
   function award(o, whole, speed, mx, my, powder) {
     var S = CFG.SCORE, J = CFG.JUICE, root = o.root, now = G.t, spec = o.spec;
     var n = ++root.cuts;
-    G.combo++; G.comboT = G.D.COMBO_WINDOW;
+    // 连击:每个字符最多贡献 COMBO_ROOT_MAX 次;超出的刀只续计时。音阶按刀数走(G.tone),和连击数解耦
+    var up = (root.comboN || 0) < S.COMBO_ROOT_MAX;
+    if (up) { root.comboN = (root.comboN || 0) + 1; G.combo++; }
+    G.comboT = G.D.COMBO_WINDOW; G.tone++;
     if (G.combo > G.maxCombo) G.maxCombo = G.combo;
     // 暴击判定
     var log = G.cutLog, win = CFG.CRIT.MULTI_WINDOW;
@@ -344,14 +355,14 @@
     if (showFx) G.lastCrit = now;
     var pts, dbl = pwOn('double') ? CFG.POWER.ITEMS.double.k : 1;            // 双倍星:与连击、暴击倍率相乘;保底刀不翻倍
     if (powder || n > S.BASE.length) pts = S.FLOOR;
-    else pts = Math.round(S.BASE[n - 1] * comboMult(G.combo) * (crit ? S.CRIT_MULT : 1)) * dbl;
+    else pts = Math.round(S.BASE[n - 1] * comboMult(G.combo) * (crit ? S.CRIT_MULT : 1)) * dbl * (root.rainbow ? EV.RAINBOW.SCORE_K : 1);   // 彩虹果冻:再 ×2
     log.push({ t: now, root: root.id, pts: pts });
     var extra = bonus;
     if (whole) {
       G.sliced++;
       autoHit();
       var id = spec.id;
-      if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += S.NEW_CHAR * dbl; }
+      if (!G.seen[id]) { G.seen[id] = 1; G.seenList.push(id); extra += Math.round(S.NEW_CHAR * comboMult(G.combo)) * dbl; }   // 本局首次切中:吃连击倍率和双倍星
       if (I.byId(id) && !/^F\d+$/.test(id)) {
         var cdx = KG.store.data.codex, was = cdx[id] || 0;
         cdx[id] = was + 1;
@@ -372,18 +383,19 @@
         if (!kb.isHeld(spec.code)) kb.flash(spec.code, 'auto', J.CUT_FLASH);               // 还按着的键保持按下的样子
         if (spec.shift && !kb.compact && !kb.isHeld('ShiftLeft')) kb.flash('ShiftLeft', 'auto', J.CUT_FLASH);
       }
-      if (!o.findTarget) sayWord(spec);                  // 找一找答对的那一刀不读(让给表扬语)
+      if (!o.findTarget) sayWord(spec);
+      evtOnSlice(spec);                  // 找一找答对的那一刀不读(让给表扬语)
     }
-    if ((showFx || J.SWEEP_COMBOS.indexOf(G.combo) >= 0) && now - G.lastSweep >= J.SWEEP_GAP) {     // 两次扫光至少隔 1 秒(护眼:每个键每秒最多亮一次)
+    if ((showFx || (up && J.SWEEP_COMBOS.indexOf(G.combo) >= 0)) && now - G.lastSweep >= J.SWEEP_GAP) {     // 两次扫光至少隔 1 秒(护眼:每个键每秒最多亮一次)
       G.sweepT = J.SWEEP; G.lastSweep = now; pwNote(G.fxLog, { t: G.t, ev: 'sweep', combo: G.combo, crit: showFx }); }
     G.score += pts + extra;
     if (!G.hideScore()) fx.score(mx, my, pts + extra, spec.color);
-    snd.sfx('slice', { level: G.combo, size: whole ? 1 : U.clamp(o.d / (o.S || 100), 0.05, 0.95), speed: U.clamp((speed || 0) / G.D.CRIT_SPEED, 0, 1), pan: pan(mx) });
-    if (CFG.SCORE.COMBO_TIERS.indexOf(G.combo) >= 0) snd.sfx('combo', { level: G.combo });
+    snd.sfx('slice', { level: G.tone, size: whole ? 1 : U.clamp(o.d / (o.S || 100), 0.05, 0.95), speed: U.clamp((speed || 0) / G.D.CRIT_SPEED, 0, 1), pan: pan(mx) });
+    if (up && CFG.SCORE.COMBO_TIERS.indexOf(G.combo) >= 0) snd.sfx('combo', { level: G.tone });
     if (showFx) { fx.crit(mx, my); snd.sfx('crit'); }
-    fx.comboSet(G.combo);
+    if (up) fx.comboSet(G.combo);
     if (whole && o.findTarget && G.find && o.findIdx === G.find.idx && (G.find.phase === 'flying' || G.find.phase === 'ask')) findComplete(mx, my);
-    pwAfterCut(whole);
+    pwAfterCut(whole, up);
   }
 
   /* 字母整字符第一刀:读"A, Apple"。每个字母每局一次;全局最小间隔;朗读通道空闲、场上剩余整字符不超过 1 个才读;
@@ -403,7 +415,7 @@
 
   /* ================= 爱心、遗漏、嘭嘭球 ================= */
   function loseHeart() {
-    G.combo = 0; G.comboT = 0; fx.comboSet(0);
+    G.combo = 0; G.comboT = 0; G.tone = 0; fx.comboSet(0);
     if (G.D.HEARTS <= 0) return;
     G.hearts = Math.max(0, G.hearts - 1);
     snd.sfx('heartLoss');
@@ -418,7 +430,7 @@
     G.pw.streak = 0;                              // 碰了嘭嘭球:连续切中清零
     if (pwOn('shield')) { shieldBlock(o.x, o.y); return; }   // 保护罩:照常"噗"掉,不扣心、不结束、不吹走别的
     if (G.D.BOMB_ENDS) {
-      G.combo = 0; fx.comboSet(0);
+      G.combo = 0; G.tone = 0; fx.comboSet(0);
       G.ending = { kind: 'bomb', t: 0 }; snd.hush();
       return;
     }
@@ -511,21 +523,47 @@
     for (i = 0; i < G.autoRecent.length; i++) block[G.autoRecent[i]] = 1;
     return block;
   }
+  /* 年龄档允许系统替孩子选的字:2–3 岁只有字母、数字、空格、回车;4–5 岁字母、数字加一小组常见符号;6–7 岁不限 */
+  function ageAllows(id) {
+    var A = G.A || CFG.AGE[CFG.AGE.DEFAULT];
+    if (A.KINDS === 'all') return true;
+    var sp = I.byId(id);
+    if (!sp) return false;
+    if (sp.letter || (sp.kind === 'digit' && !sp.shift)) return true;
+    return (A.EXTRA || []).indexOf(id) >= 0;
+  }
+  G.ageAllows = ageAllows;
+  /* 学习集:找一找里熟悉度 1–2 的(见 SRS) */
+  function learnSet() {
+    var fam = KG.store.data.fam || {}, out = [];
+    for (var id in fam) if (fam[id] >= 1 && fam[id] <= 2) out.push(id);
+    return out;
+  }
   function pickAuto(stay) {                   // stay:紧凑键盘下只取当前页(连发用,避免中途翻页)
     if (!autoPools || autoPoolsFor !== I.byId('A')) buildAutoPools();          // 键盘样式切换后索引会重建
-    var P = CFG.AUTO_PICK, codex = KG.store.data.codex, block = autoBlock();
-    function from(list) {
-      var ok = list.filter(function (id) { return !block[id]; });
+    var P = CFG.AUTO_PICK, A = G.A, codex = KG.store.data.codex, block = autoBlock();
+    var unlitP = A.UNLIT_P === undefined ? P.UNLIT_P : A.UNLIT_P;
+    function from(list, plain) {
+      var ok = list.filter(function (id) { return !block[id] && ageAllows(id); });
       if (!ok.length) return null;
       if (stay && kb.compact) {
         var here = ok.filter(function (id) { var sp = I.byId(id); return kb.onPage(sp.code, sp.shift); });
         if (here.length) ok = here;
       } else ok = nearPage(ok);
+      if (plain) return U.pick(ok);
       var unlit = ok.filter(function (id) { return !(codex[id] > 0); });
-      return U.pick(unlit.length && Math.random() < P.UNLIT_P ? unlit : ok);
+      return U.pick(unlit.length && Math.random() < unlitP ? unlit : ok);
     }
-    var first = Math.random() < P.ALNUM_P ? 'alnum' : 'other';
-    var id = from(autoPools[first]) || from(autoPools[first === 'alnum' ? 'other' : 'alnum']);
+    var id = null;
+    if (Math.random() < CFG.SRS.AUTO_P) {     // 隐形间隔重复:约 30% 从学习集里选
+      id = from(learnSet().filter(function (q) { var sp = I.byId(q); return sp && sp.rect && sp.launch; }), true);
+      if (id) G.autoSrs = (G.autoSrs || 0) + 1;
+    }
+    if (!id) {
+      var alnumP = A.OTHER_P === undefined ? P.ALNUM_P : 1 - A.OTHER_P;
+      var first = Math.random() < alnumP ? 'alnum' : 'other';
+      id = from(autoPools[first]) || from(autoPools[first === 'alnum' ? 'other' : 'alnum']);
+    }
     return id ? I.byId(id) : null;
   }
   function autoThrow(spec, quiet) {
@@ -533,7 +571,7 @@
     if (!spec) return null;
     launch(spec, G.D, { auto: true, flash: CFG.AUTO_MODE.FLASH, quiet: !!quiet });   // 朗读走正常优先级(不带 onlyIfIdle)
     G.autoRecent.push(spec.id);
-    if (G.autoRecent.length > CFG.AUTO_PICK.NO_REPEAT) G.autoRecent.shift();
+    while (G.autoRecent.length > (G.A.NO_REPEAT || CFG.AUTO_PICK.NO_REPEAT)) G.autoRecent.shift();
     G.autoCount++; G.autoLog.push({ t: G.t, id: spec.id, shift: !!spec.shift });
     if (G.autoLog.length > 200) G.autoLog.shift();
     return spec;
@@ -545,18 +583,19 @@
   var AM = CFG.AUTO_MODE;
   function randInt(r) { return r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)); }
   function autoSingles(sprint) { return randInt(sprint ? AM.WAVE.SINGLES_SPRINT : AM.WAVE.SINGLES); }
+  function autoTop() { return Math.min(AM.LEVELS.length, (G.A && G.A.AUTO_TOP) || AM.LEVELS.length); }
   function autoLevelOf(score) {
     var L = AM.LEVELS, n = 1;
     for (var i = 1; i < L.length; i++) if (score >= L[i].score) n = i + 1;
-    return n;
+    return Math.min(n, autoTop());                            // 年龄档封顶
   }
   function autoD(lv) {
     var L = AM.LEVELS[lv - 1], B = AM.BASE, D = {}, k = AM.LEVELS.length > 1 ? (lv - 1) / (AM.LEVELS.length - 1) : 0;
     Object.keys(B).forEach(function (key) { D[key] = B[key]; });
     ['SPREAD_X', 'HIT_SCALE', 'SWING', 'CUT_POP'].forEach(function (key) { D[key] = U.lerp(B[key][0], B[key][1], k); });
-    D.CHAR_SIZE = L.size; D.MAX_CHARS = L.max; D.AIR = L.air; D.ROUND_TIME = AM.ROUND_TIME;
+    D.CHAR_SIZE = L.size; D.MAX_CHARS = L.max; D.AIR = Math.max(L.air, (G.A && G.A.AUTO_MIN_AIR) || 0); D.ROUND_TIME = AM.ROUND_TIME;   // 2–3 岁档:滞空不低于宝宝档
     var y0 = CFG.KB_TOP + 100, yA = (B.APEX_Y[0] + B.APEX_Y[1]) / 2, q = Math.sqrt(2 * (y0 - yA)) + Math.sqrt(2 * (CFG.H + L.size / 2 - yA));
-    D.GRAVITY = q * q / (L.air * L.air);     // 名义重力(粒子、道具用);字符自身的重力在抛出时按实际发射点反算
+    D.GRAVITY = q * q / (D.AIR * D.AIR);     // 名义重力(粒子、道具用);字符自身的重力在抛出时按实际发射点反算
     return D;
   }
   function autoNote(list, e) { list.push(e); if (list.length > 400) list.shift(); }
@@ -612,7 +651,7 @@
     var px = pr.x + pr.w / 2, py = pr.y + pr.h / 2;
     for (i = 0; i < ids.length; i++) {
       var sp = I.byId(ids[i]);
-      if (!sp || sp.code === prev.code || block[sp.id]) continue;
+      if (!sp || sp.code === prev.code || block[sp.id] || !ageAllows(sp.id)) continue;
       if (kb.compact ? !kb.onPage(sp.code, sp.shift) : sp.shift) continue;   // 紧凑键盘:只取当前页;完整键盘:不取上档符号(和原键是同一个键位)
       var r = kb.place(sp).rect;
       if (!r) continue;
@@ -634,7 +673,7 @@
     var M = G.autoM, V = G.lv, W = AM.WAVE;
     if (!M || G.ending) return;
     autoLevelCheck();
-    var sprint = G.t >= AM.ROUND_TIME - AM.SPRINT;
+    var sprint = G.A.SPRINT !== false && G.t >= AM.ROUND_TIME - AM.SPRINT;     // 2–3、4–5 岁档没有"最后冲刺",安静结束
     if (sprint && !V.sprint) {                                // 最后冲刺:单发减少、连发更频繁
       V.sprint = true;
       if (M.phase === 'single') M.left = Math.min(M.left, autoSingles(true));
@@ -675,7 +714,7 @@
   G.autoInfo = function () {
     var V = G.lv;
     if (!V) return null;
-    var L = AM.LEVELS, cur = L[V.score - 1], nxt = L[V.score];
+    var L = AM.LEVELS, cur = L[V.score - 1], nxt = V.score < autoTop() ? L[V.score] : null;
     return { lv: V.eff, top: V.top, max: !nxt, frac: nxt ? U.clamp((G.score - cur.score) / (nxt.score - cur.score), 0, 1) : 1, sprint: V.sprint && !G.ending && G.running };
   };
   /* 距离空闲引导语(10/30/50 秒)前后 GUIDE_QUIET 秒之内 */
@@ -705,22 +744,31 @@
   }
 
   /* ================= 找一找 ================= */
+  /* 出题(隐形间隔重复):约 70% 取"学习中"的(熟悉度 1–2 和最近答错的),其余取新的(熟悉度 0);熟悉度 3 的偶尔复习。
+     题库 = 家长选的范围 ∩ 年龄档允许的字符;题数按年龄档 5 / 8 / 10 */
   function initFind() {
-    var d = KG.store.data, pool = I.pool(d.settings.findPool), list = [];
-    var bag = pool.map(function (id) {
-      var w = CFG.FIND.W_OTHER;
-      if (!(d.codex[id] > 0)) w = CFG.FIND.W_UNLIT; else if (d.findWrong[id] > 0) w = CFG.FIND.W_WRONG;
-      return { id: id, w: w };
-    });
-    while (list.length < CFG.FIND.COUNT && bag.length) {
-      var sum = 0, i;
-      for (i = 0; i < bag.length; i++) sum += bag[i].w;
-      var r = Math.random() * sum;
-      for (i = 0; i < bag.length; i++) { r -= bag[i].w; if (r <= 0) break; }
-      i = Math.min(i, bag.length - 1);
-      list.push(bag[i].id); bag.splice(i, 1);
+    var d = KG.store.data, R = CFG.SRS, pool = I.pool(d.settings.findPool).filter(ageAllows), list = [], used = {}, src = [];
+    if (!pool.length) pool = I.pool('letters');
+    var n = Math.min(G.A.FIND_COUNT || CFG.FIND.COUNT, pool.length), recent = {}, only = {};
+    (d.findRecent || []).forEach(function (id) { recent[id] = 1; });
+    function fam(id) { return d.fam[id] || 0; }
+    function bucket(test) { return pool.filter(function (id) { return !used[id] && test(id); }); }
+    while (list.length < n) {
+      var learn = bucket(function (id) { return recent[id] || (fam(id) >= 1 && fam(id) < R.MAX); });
+      var fresh = bucket(function (id) { return !recent[id] && fam(id) === 0; });
+      var known = bucket(function (id) { return !recent[id] && fam(id) >= R.MAX; });
+      var from, kind;
+      if (known.length && Math.random() < R.REVIEW_P) { from = known; kind = 'review'; }
+      else if (learn.length && (!fresh.length || Math.random() < R.LEARN_P)) { from = learn; kind = 'learn'; }
+      else if (fresh.length) { from = fresh; kind = 'new'; }
+      else if (known.length) { from = known; kind = 'review'; }
+      else break;
+      var id = U.pick(from);
+      used[id] = 1; list.push(id); src.push(kind);
     }
-    G.find = { list: list, idx: -1, spec: null, errors: 0, drops: 0, lastWrong: -9, phase: 'gap', gapT: 0.4, blinkFrom: 0, results: [], stars: 0, doneAt: -9, shakeAt: -9, askAt: 0 };
+    pool.forEach(function (id) { var sp = I.byId(id); if (sp) { only[sp.code] = 1; if (sp.shift) { only.ShiftLeft = 1; only.ShiftRight = 1; } } });
+    G.find = { list: list, src: src, idx: -1, spec: null, errors: 0, drops: 0, lastWrong: -9, phase: 'gap', gapT: 0.4, blinkFrom: 0, rowFrom: 0, self: null,
+      results: [], stars: 0, doneAt: -9, shakeAt: -9, askAt: 0, reasked: {}, only: only, lastSelf: false };
   }
   /* "请按 X""这是 X"这类带字符名的句子:英文是一整句(有对应片段),中文分两段读 */
   function sayWith(key, spec, priority) {
@@ -737,8 +785,10 @@
     F.idx++;
     if (F.idx >= F.list.length) { F.phase = 'done'; F.spec = null; return; }
     F.spec = I.byId(F.list[F.idx]);
-    F.errors = 0; F.drops = 0; F.phase = 'ask'; F.askAt = U.now();
-    F.blinkFrom = G.t + KG.store.data.settings.findHintDelay;
+    F.errors = 0; F.drops = 0; F.phase = 'ask'; F.askAt = U.now(); F.self = null;
+    // 逐级提示:0–3 秒只有朗读和大字;3–6 秒目标所在的那一行柔和发亮;6 秒后目标键闪烁。2–3 岁档一出题就闪
+    F.rowFrom = G.t + CFG.FIND.HINT_ROW;
+    F.blinkFrom = G.A.HINT_NOW ? G.t : G.t + CFG.FIND.HINT_BLINK;
     F.paged = false;
     kb.showFor(F.spec.code, F.spec.shift);                                   // 紧凑键盘:出题时就翻到目标所在的页(难度略降)
     snd.sfx('task');
@@ -756,13 +806,14 @@
         ['GRAVITY', 'APEX_Y', 'SPREAD_X', 'CHAR_SIZE', 'HIT_SCALE', 'SWING', 'CUT_POP', 'MIN_PIECE'].forEach(function (k) { D[k] = B[k]; });
       }
       var r = tryThrow(spec, D, { findTarget: true });
-      if (r === 'thrown') F.phase = 'flying';
+      if (r === 'thrown') {
+        F.phase = 'flying';
+        if (F.self === null) F.self = G.A.HINT_NOW ? F.errors === 0 : G.t < F.blinkFrom;   // "自己找到的":目标键开始闪烁之前按对(2–3 岁档一直在闪:没按错就算)
+      }
       return r;
     }
     if (G.t - F.lastWrong >= CFG.FIND.WRONG_GAP) {
       F.lastWrong = G.t; F.errors++;
-      var fw = KG.store.data.findWrong;
-      fw[F.spec.id] = (fw[F.spec.id] || 0) + 1;
       sayWith('say.thisIs', spec, 'char');
       fx.subtitle(KG.t('find.thisIs', { x: I.caption(spec) }), spec.color.main);
     }
@@ -776,15 +827,34 @@
     F.drops++; F.phase = 'ask'; F.blinkFrom = G.t; F.shakeAt = U.now();
     snd.say(KG.t('say.again'), { lang: KG.i18n.lang(), priority: 'task' });
   }
+  /* 每题都算完成,不按错误次数评星;闪烁前自己找到的给一个 ⭐ 徽记。熟悉度只在这里更新 */
   function findComplete(mx, my) {
-    var F = G.find, R = CFG.FIND.REWARD, rw = R[R.length - 1];
-    for (var i = 0; i < R.length; i++) if (F.errors <= R[i].maxErr) { rw = R[i]; break; }
+    var F = G.find, d = KG.store.data, R = CFG.SRS, id = F.spec.id, self = !!F.self, clean = self && F.errors === 0, k;
     for (var j = 0; j < G.objs.length; j++) if (G.objs[j].findTarget) G.objs[j].findTarget = false;   // 多按出来的不再算目标
-    F.results.push({ id: F.spec.id, stars: rw.stars });
-    F.stars += rw.stars; G.score += rw.bonus;
-    F.phase = 'gap'; F.gapT = CFG.FIND.GAP; F.doneAt = U.now(); F.lastStars = rw.stars;
+    var f0 = d.fam[id] || 0, f1 = clean ? Math.min(R.MAX, f0 + 1) : Math.max(0, f0 - 1);            // 闪烁前一次找对 +1;按错过或靠闪烁才找到 −1
+    if (f1 > 0) d.fam[id] = f1; else delete d.fam[id];
+    k = d.findRecent.indexOf(id);
+    if (k >= 0) d.findRecent.splice(k, 1);
+    if (F.errors > 0) { d.findRecent.push(id); while (d.findRecent.length > R.RECENT_MAX) d.findRecent.shift(); }
+    F.results.push({ id: id, self: self, errors: F.errors, fam: f1 });
+    var last = {}, stars = 0;
+    F.results.forEach(function (r) { last[r.id] = r.self; });
+    for (k in last) if (last[k]) stars++;
+    F.stars = stars;
+    G.score += CFG.FIND.BONUS + (self ? CFG.FIND.SELF_BONUS : 0);
+    if (F.errors > 0 && !F.reasked[id] && F.idx < F.list.length - 1) {       // 答错过的题:隔 2–3 题再出一次(本局内最多重出一次)
+      F.reasked[id] = 1;
+      F.list.splice(Math.min(F.list.length, F.idx + 1 + randInt(R.REASK_GAP)), 0, id);
+    }
+    F.phase = 'gap'; F.gapT = CFG.FIND.GAP; F.doneAt = U.now(); F.lastSelf = self;
+    KG.store.save();
     snd.sfx('correct');
     fx.stars(mx, my, fx.n(16), '#FFD166', 200, 480, 6, 12, 0.6, 0.9, 0.5, 240);
+  }
+  function findUnique() {                      // 结算用:每个字符一项(重出过的取最后一次)
+    var F = G.find, seen = {}, out = [];
+    F.results.forEach(function (r) { if (seen[r.id] === undefined) { seen[r.id] = out.length; out.push({ id: r.id, self: r.self }); } else out[seen[r.id]].self = r.self; });
+    return out;
   }
   function updateFind(dt) {
     var F = G.find;
@@ -812,7 +882,16 @@
       o.target = G.findTargetCodes(); o.targetArrow = true; o.arrowFor = o.target[0]; o.dim = true;
       o.targetShift = !!F.spec.shift;
       if (!F.paged) { F.paged = true; kb.showFor(F.spec.code, F.spec.shift); }   // 开始闪烁提示时再确保一次在目标页(孩子可能翻走了)
+    } else if (F && F.spec && F.phase === 'ask' && G.t >= F.rowFrom) {          // 第二级提示:目标所在的那一行柔和发亮
+      o.rowGlow = { code: F.spec.code, shift: !!F.spec.shift, k: U.clamp((G.t - F.rowFrom) / 0.6, 0, 1) };
+      if (!F.rowPaged || F.rowPaged !== F.idx + 1) { F.rowPaged = F.idx + 1; kb.showFor(F.spec.code, F.spec.shift); }
     } else if (G.idle && G.idle.code && G.idle.until > G.t) o.guide = G.idle.code;
+    if (F && G.A.FIND_DIM && F.only) o.only = F.only;                            // 2–3 岁档:非题库键压暗
+    var E = G.evt;
+    if (E && E.kind === 'rainbow' && E.phase === 'run') {                        // 彩虹时刻:当前亮着的键
+      var ri = Math.floor(E.t / EV.RAINBOW.STEP), rk = E.keys[ri], tau = E.t - ri * EV.RAINBOW.STEP;
+      if (rk && (!kb.compact || kb.page === E.page)) o.lit = { code: rk.code, shift: !!rk.shift, k: U.clamp(Math.min(tau, EV.RAINBOW.STEP - tau) / EV.RAINBOW.FADE, 0, 1), color: EV.RAINBOW.COLORS[ri % EV.RAINBOW.COLORS.length] };
+    }
     if (G.sweepT > 0 && !o.reduce && !o.dim && !G.ending) o.sweep = (1 - G.sweepT / CFG.JUICE.SWEEP) * 1.18;   // 连击 6/10/20、暴击:键盘扫光(纯装饰)
     return o;
   };
@@ -842,9 +921,9 @@
     if (!G.running) return;
     G.running = false;
     var d = KG.store.data, record = false;
-    pwClear();                                    // 一局结束:道具全部清空
+    pwClear(); G.evt = null;                      // 一局结束:道具、事件全部清空
     if (G.mode === 'find') {
-      if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; record = true; }
+      if (G.find.stars > d.best.findStars) { d.best.findStars = G.find.stars; d.best.findV = 2; record = true; }   // 最多的"自己找到的"徽记数
     } else if (G.mode !== 'baby') {
       if (G.score > (d.best[G.mode] || 0)) { d.best[G.mode] = G.score; record = true; }
     }
@@ -854,7 +933,7 @@
       mode: G.mode, kind: kind,
       score: G.score, maxCombo: G.maxCombo, sliced: G.sliced, misses: G.misses,
       newItems: G.newItems.slice(), seenList: G.seenList.slice(), record: record,
-      stars: G.find ? G.find.stars : 0, findResults: G.find ? G.find.results.slice() : [],
+      stars: G.find ? G.find.stars : 0, findResults: G.find ? findUnique() : [],
       powerups: G.pw.got, topLevel: G.lv ? G.lv.top : 0
     });
   }
@@ -877,6 +956,10 @@
           if (o.safeT >= CFG.BLOWN_LIFE || o.x < -150 || o.x > CFG.W + 150 || o.y < -200) { o.dead = true; continue; }
         }
         o.ang = o.swingA * Math.sin(Math.PI * 2 * o.age / CFG.SWING_PERIOD + o.swingPh) * Math.min(1, o.age / 0.4);
+        if (o.trail) {                           // 彩虹尾巴:按走过的距离记点(和帧率无关)
+          var tl = o.trail.length, tdx = tl ? o.x - o.trail[tl - 2] : 0, tdy = tl ? o.y - o.trail[tl - 1] : 0, ts = EV.RAINBOW.TRAIL_STEP;
+          if (!tl || tdx * tdx + tdy * tdy >= ts * ts) { o.trail.push(o.x, o.y); if (o.trail.length > EV.RAINBOW.TRAIL * 2) o.trail.splice(0, 2); }
+        }
         if (o.y > o.yExit) { o.dead = true; if (!passive) onCharExit(o); }
       } else if (o.type === 'fragment') {
         o.wobT += dt; o.ang += o.av * dt;
@@ -928,7 +1011,7 @@
     G.t += dt;
     if (G.grace > 0) G.grace -= dt;
     if (G.sweepT > 0) G.sweepT -= dt;
-    if (G.combo > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.combo = 0; fx.comboSet(0); } }
+    if (G.combo > 0) { G.comboT -= dt; if (G.comboT <= 0) { G.combo = 0; G.tone = 0; fx.comboSet(0); } }
     processSegments();                      // 先结算本帧切割
     physics(pwOn('slow') ? dt * CFG.POWER.ITEMS.slow.k : dt, false);          // 再判遗漏(慢慢来:只把物理的时间步长减半)
     evict(); sweep();
@@ -937,6 +1020,7 @@
     updateAutoMode(dt);
     updateBabyAuto(dt);
     pwUpdate(dt);
+    evtUpdate(dt);
     if (G.find && G.running) updateFind(dt);
     fx.update(dt, G.D.GRAVITY);
     if (!G.running) return;
@@ -961,6 +1045,7 @@
   G.draw = function (ctx, now) {
     var objs = G.objs, fade = 1, red = KG.reduced();
     if (G.ending && (G.ending.kind === 'hearts' || G.ending.kind === 'bomb')) fade = 1 - U.ease.inQuad(U.clamp(G.ending.t / CFG.HEARTS_FADE, 0, 1));
+    evtDraw(ctx, now, fade, red);              // 事件的格子、标题、彩虹尾巴:画在果冻后面
     for (var i = 0; i < objs.length; i++) {
       var o = objs[i];
       if (o.dead) continue;
@@ -1011,12 +1096,13 @@
   /* ================= 道具(礼物泡泡) =================
    * 掉落:连击每到 5 的倍数、连续切中每满 6 个整字符各判定一次;冷却、同屏上限、开局保护见 CFG.POWER。
    * 泡泡不在 G.objs 里:不占名额、不参与连击、不受嘭嘭球影响;飘走没有任何惩罚。 */
-  var PW = CFG.POWER;
+  var PW = CFG.POWER, EV = CFG.EVENT;
   function pwReset() {
     G.pw = {
       bubble: null, lastDrop: -99, lastKind: null, streak: 0, got: 0, tint: 0,
       act: { slow: 0, big: 0, double: 0, shield: 0 },        // 持续类道具的剩余秒数
       rain: null,                                             // 果冻雨:{ list, i, t }
+      owed: null,                                             // 欠掉落:{ why, p }
       log: [], rolls: []                                      // 调试与自动化测试用
     };
   }
@@ -1028,20 +1114,30 @@
   pwReset();
 
   /* 一刀之后:看连击里程碑和连续切中 */
-  function pwAfterCut(whole) {
+  function pwAfterCut(whole, up) {
     var k = PW.DIFF_K[G.diff] === undefined ? 1 : PW.DIFF_K[G.diff];
+    if (whole && G.pw.owed && G.t - G.pw.lastDrop >= PW.COOLDOWN && !G.pw.bubble && !G.evt) {   // 补判上次落在冷却里的那一次
+      var ow = G.pw.owed; G.pw.owed = null;
+      pwRoll('owed', ow.p);
+      if (G.pw.bubble) { G.pw.streak++; return; }
+    }
     if (whole) {
       G.pw.streak++;
       if (G.pw.streak % PW.STREAK_N === 0) pwRoll('streak', Math.min(1, PW.STREAK_P * k));
     }
-    if (G.combo > 0 && G.combo % PW.COMBO_STEP === 0) {
+    if (up && G.combo > 0 && G.combo % PW.COMBO_STEP === 0) {
       var tier = G.combo / PW.COMBO_STEP;
       pwRoll('combo', Math.min(1, PW.COMBO_P[Math.min(tier, PW.COMBO_P.length) - 1] * k));
     }
   }
   function pwRoll(why, p) {
     if (!pwEnabled() || !G.running || G.ending) return;
-    if (G.t < PW.SAFE_TIME || G.t - G.pw.lastDrop < PW.COOLDOWN) return;
+    if (G.evt) return;                                       // 局内事件期间不生成泡泡
+    if (G.t < PW.SAFE_TIME) return;
+    if (G.t - G.pw.lastDrop < PW.COOLDOWN) {                 // 判定点落在冷却里:记一次"欠掉落"(最多 OWE_MAX 次)
+      if (PW.OWE_MAX > 0 && !G.pw.owed && why !== 'owed') { G.pw.owed = { why: why, p: p, t: G.t }; pwNote(G.pw.log, { t: G.t, ev: 'owe', why: why }); }
+      return;
+    }
     if (G.pw.bubble && PW.MAX_ON_SCREEN <= 1) return;
     var hit = Math.random() < p;
     pwNote(G.pw.rolls, { t: G.t, why: why, p: p, hit: hit, combo: G.combo, streak: G.pw.streak });
@@ -1129,12 +1225,13 @@
         var e = es[i];
         if (e.pageKey || !e.throws) continue;
         var sp = I.spec(KG.KEYS[e.code], !!e.shiftE);
-        if (!sp || !sp.launch) continue;
+        if (!sp || !sp.launch || !ageAllows(sp.id)) continue;
         any.push(sp);
         if (sp.letter) pool.push(sp);
       }
       if (!pool.length) pool = any;
-    } else {
+    }
+    if (!kb.compact || !pool.length) {
       for (i = 0; i < 26; i++) { var s2 = I.byId(String.fromCharCode(65 + i)); if (s2 && s2.launch) pool.push(s2); }
     }
     var fresh = pool.filter(function (q) { return !onScreen[q.id]; });
@@ -1226,6 +1323,175 @@
       lg = ctx.createLinearGradient(W, 0, W - E, 0); lg.addColorStop(0, c0); lg.addColorStop(1, c1); ctx.fillStyle = lg; ctx.fillRect(W - E, 0, E, H);
     }
   }
+  /* ================= 局内事件(彩虹时刻、数到五) =================
+   * 同一时间只有一个;和礼物泡泡互斥(事件期间不掉泡泡,有泡泡或果冻雨时不开事件);每局最早 FIRST 秒,两次间隔至少 GAP 秒;找一找不出。 */
+  function evtReset() { G.evt = null; G.evtNext = EV.FIRST + U.rand(0, EV.JITTER); G.evtLast = null; G.evtLog = []; }
+  function evtKinds() {
+    var out = [];
+    for (var k in EV.MODES) if (EV.MODES[k].indexOf(G.mode) >= 0) out.push(k);
+    return out;
+  }
+  function evtY() { return fx.comboY + EV.COUNT.DY; }
+  function evtDur(kind, keys) { return kind === 'rainbow' ? keys.length * EV.RAINBOW.STEP : (G.mode === 'baby' ? EV.COUNT.TIME_BABY : EV.COUNT.TIME); }
+  /* 彩虹时刻用的一行键:完整键盘取数字行或三行字母之一;紧凑键盘取当前页上够长的一行 */
+  function rainbowRow() {
+    var rows = [], i;
+    if (kb.compact) {
+      var by = {}, es = kb.pageEntries();
+      for (i = 0; i < es.length; i++) { var e = es[i]; if (e.pageKey || !e.throws || !e.rect) continue; (by[e.rect.y] = by[e.rect.y] || []).push({ code: e.code, shift: !!e.shiftE, x: e.rect.x }); }
+      for (var y in by) rows.push(by[y]);
+    } else {
+      ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'].forEach(function (str) {
+        var r = [];
+        str.split('').forEach(function (c) { var sp = I.byId(c); if (sp && sp.rect && sp.launch) r.push({ code: sp.code, shift: false, x: sp.rect.x }); });
+        rows.push(r);
+      });
+    }
+    rows = rows.filter(function (r) { return r.length >= EV.RAINBOW.MIN_KEYS; });
+    if (!rows.length) return null;
+    var row = U.pick(rows);
+    row.sort(function (a, b) { return a.x - b.x; });
+    return row;
+  }
+  function evtStart(kind) {
+    var E = { kind: kind, t: 0, phase: 'run', n: 0, outT: 0 }, name = KG.t('evt.' + kind);
+    if (kind === 'rainbow') {
+      E.keys = rainbowRow();
+      if (!E.keys) return null;
+      E.hit = {}; E.page = kb.page;
+    } else E.fills = [];
+    E.dur = evtDur(kind, E.keys);
+    G.evt = E; G.evtLast = kind;
+    pwNote(G.evtLog, { t: G.t, ev: 'start', kind: kind, dur: E.dur });
+    fx.subtitle((kind === 'rainbow' ? '🌈 ' : '🖐 ') + name, '#FFF3B0');
+    snd.sfx('task');
+    sayClip(KG.t('say.evt.' + kind));          // 没有片段就不读
+    return E;
+  }
+  function evtEnd(E, full) {
+    if (E.phase !== 'run') return;
+    E.phase = 'out'; E.outT = 0; E.full = !!full;
+    G.evtNext = G.t + EV.GAP + U.rand(0, EV.JITTER);
+    pwNote(G.evtLog, { t: G.t, ev: 'end', kind: E.kind, n: E.n, full: !!full });
+    var y = evtY();
+    if (E.kind === 'rainbow') {
+      if (E.n > 0) {
+        fx.subtitle('🌈 ' + KG.t(E.n === 1 ? 'evt.rainbow.one' : 'evt.rainbow.done', { n: E.n }), '#FFF3B0');
+        snd.sfx('correct');
+        sayClip(KG.t('say.praise'));
+      }
+    } else if (full) {                         // 数满了:一个小烟花
+      fx.stars(640, y, fx.n(30, 10), PW.DOT_COLORS, 200, 460, 5, 11, 0.6, 1.0, 0.5, 240);
+      fx.subtitle('🎉 ' + KG.t('evt.count.done'), '#FFF3B0');
+      snd.sfx('correct');
+      sayClip(KG.t('say.praise'));
+    } else if (E.n > 0) {                      // 没数满:少量纸屑,不提示失败
+      fx.stars(640, y, fx.n(8, 3), PW.DOT_COLORS, 80, 200, 5, 8, 0.6, 0.9, 0.6, 180);
+      fx.subtitle(KG.t('evt.count.part', { n: E.n }), '#FFF3B0');
+    }
+  }
+  function evtUpdate(dt) {
+    var E = G.evt;
+    if (E) {
+      if (G.ending) { G.evt = null; return; }
+      if (E.phase === 'run') { E.t += dt; if (E.t >= E.dur) evtEnd(E, false); }
+      else { E.outT += dt; if (E.outT >= EV.COUNT.STAY) G.evt = null; }
+      return;
+    }
+    if (G.mode === 'find' || G.ending || G.t < G.evtNext) return;
+    if (G.pw.bubble || G.pw.rain) return;                     // 有礼物泡泡、果冻雨时不开事件
+    var kinds = evtKinds();
+    if (!kinds.length) { G.evtNext = Infinity; return; }
+    var kind = kinds.length > 1 ? U.pick(kinds.filter(function (k) { return k !== G.evtLast; })) : kinds[0];
+    if (G.D.ROUND_TIME > 0 && G.t + evtDur(kind, { length: 10 }) + EV.TAIL > G.D.ROUND_TIME) { G.evtNext = Infinity; return; }   // 快结束了:不再开
+    if (!evtStart(kind)) G.evtNext = G.t + 5;
+  }
+  /* 按键抛出时:彩虹时刻里按到当前亮着的键 → 这颗果冻拖彩虹尾巴、得分 ×2(每个键只算一次) */
+  function evtOnThrow(o, spec) {
+    var E = G.evt;
+    if (!o || !E || E.kind !== 'rainbow' || E.phase !== 'run') return;
+    var i = Math.floor(E.t / EV.RAINBOW.STEP), k = E.keys[i];
+    if (!k || E.hit[i] || k.code !== spec.code || !!k.shift !== !!spec.shift) return;
+    E.hit[i] = 1; E.n++;
+    o.root.rainbow = true; o.rainbow = true; o.trail = [];
+    snd.sfx('star', { pan: pan(o.x) });
+    pwNote(G.evtLog, { t: G.t, ev: 'rainbow-hit', id: spec.id, i: i });
+  }
+  /* 切开一个整字符时:数到五填一格并读数字(只用片段) */
+  function evtOnSlice(spec) {
+    var E = G.evt;
+    if (!E || E.kind !== 'count' || E.phase !== 'run' || E.n >= EV.COUNT.N) return;
+    E.n++; E.fills.push({ color: spec.color.main, t: E.t });
+    var num = I.byId(String(E.n));
+    if (num) { var sp = I.speech(num); snd.say(sp.text, { lang: sp.lang, priority: 'task', clipOnly: true }); }
+    snd.sfx('star');
+    pwNote(G.evtLog, { t: G.t, ev: 'count', n: E.n, id: spec.id });
+    if (E.n >= EV.COUNT.N) evtEnd(E, true);
+  }
+  function evtDraw(ctx, now, fade, red) {
+    var E = G.evt, i, R = EV.RAINBOW, C = EV.COUNT;
+    // 彩虹尾巴(事件结束后,还在飞的彩虹果冻照样拖着)
+    for (i = 0; i < G.objs.length; i++) {
+      var o = G.objs[i];
+      if (o.dead || !o.rainbow || o.type !== 'char') continue;
+      ctx.save();
+      ctx.lineCap = 'round';
+      if (red) {                               // 减弱动效:静态的彩色描边
+        for (var a = 0; a < R.COLORS.length; a++) {
+          ctx.beginPath(); ctx.arc(o.x, o.y, o.S * 0.62, a * Math.PI * 2 / R.COLORS.length, (a + 1) * Math.PI * 2 / R.COLORS.length);
+          ctx.lineWidth = 6; ctx.strokeStyle = R.COLORS[a]; ctx.globalAlpha = 0.8 * fade * (o.alpha === undefined ? 1 : o.alpha); ctx.stroke();
+        }
+      } else if (o.trail && o.trail.length >= 2) {
+        var T = o.trail.concat([o.x, o.y]), n = T.length / 2, w = Math.max(4, o.S * 0.045);
+        for (var c = 0; c < R.COLORS.length; c++) {
+          var off = (c - (R.COLORS.length - 1) / 2) * w;
+          ctx.strokeStyle = R.COLORS[c]; ctx.lineWidth = w + 0.5; ctx.lineCap = 'butt';
+          for (var k = 1; k < n; k++) {
+            var x0 = T[k * 2 - 2], y0 = T[k * 2 - 1], x1 = T[k * 2], y1 = T[k * 2 + 1], dx = x1 - x0, dy = y1 - y0, l = Math.sqrt(dx * dx + dy * dy) || 1;
+            var nx = -dy / l * off, ny = dx / l * off;
+            ctx.globalAlpha = 0.9 * (k / n) * fade;
+            ctx.beginPath(); ctx.moveTo(x0 + nx, y0 + ny); ctx.lineTo(x1 + nx, y1 + ny); ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+    if (!E) return;
+    var y = evtY(), al = (E.phase === 'out' ? Math.max(0, 1 - E.outT / C.STAY) : Math.min(1, E.t / 0.3)) * fade;
+    if (al <= 0) return;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var titleA = E.phase === 'run' ? U.clamp((2.6 - E.t) / 0.4, 0, 1) : 0;      // 事件名:开始后显示约 2.5 秒
+    if (E.kind === 'count') {
+      var S = C.SLOT, W = C.N * S + (C.N - 1) * C.GAP, x0s = 640 - W / 2;
+      for (i = 0; i < C.N; i++) {
+        var f = E.fills[i], cx = x0s + i * (S + C.GAP) + S / 2, sc = 1;
+        if (f && !red) { var ft = (E.t - f.t) / 0.22; if (E.phase === 'run' && ft < 1) sc = 1 + 0.25 * Math.sin(Math.PI * U.clamp(ft, 0, 1)); }
+        ctx.save();
+        ctx.translate(cx, y); ctx.scale(sc, sc);
+        ctx.globalAlpha = al * (f ? 0.95 : 0.7);
+        U.rr(ctx, -S / 2, -S / 2, S, S, 12);
+        ctx.fillStyle = f ? f.color : 'rgba(255,255,255,0.10)'; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = f ? '#FFFFFF' : 'rgba(255,255,255,0.55)'; ctx.stroke();
+        if (f) { ctx.font = SP.font(30, 'num'); ctx.fillStyle = '#1E2152'; ctx.fillText(String(i + 1), 0, 2); }
+        ctx.restore();
+      }
+      if (G.mode !== 'baby' && E.phase === 'run') {            // 剩余时间:格子下面一条细线(匀速缩短,不闪)
+        var fr = U.clamp(1 - E.t / E.dur, 0, 1);
+        ctx.globalAlpha = al * 0.6;
+        U.rr(ctx, x0s, y + S / 2 + 10, W, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill();
+        if (fr > 0.01) { U.rr(ctx, x0s, y + S / 2 + 10, Math.max(6, W * fr), 6, 3); ctx.fillStyle = '#FFD166'; ctx.fill(); }
+      }
+      if (titleA > 0) { ctx.globalAlpha = al * titleA; ctx.font = SP.uiFont(28); fx.strokeFill(ctx, KG.t('evt.count'), 640, y + S / 2 + 44, '#FFF3B0', '#1E2152', 6); }
+    } else if (titleA > 0) {
+      ctx.globalAlpha = al * titleA; ctx.font = SP.uiFont(40);
+      fx.strokeFill(ctx, KG.t('evt.rainbow'), 640, y, '#FFF3B0', '#1E2152', 8);
+    }
+    ctx.restore();
+  }
+  /* 测试与调试用:立即开始一个事件 */
+  G.evtForce = function (kind) { if (!G.running || G.evt) return null; return evtStart(kind); };
+
   /* 测试与调试用:强制掉落一个道具(可指定位置,直接进入停留阶段) */
   G.pwForce = function (kind, x, y) {
     if (!G.running || !PW.ITEMS[kind]) return null;

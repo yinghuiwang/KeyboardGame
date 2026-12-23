@@ -67,13 +67,13 @@
       /* 速度等级:score 达到分数;gap 抛出间隔(秒);max 同屏整字符上限;air 总滞空(秒,每次抛出按发射点和最高点反算重力,各行键一致);size 字符尺寸(lu) */
       LEVELS: [
         { score: 0,    gap: 2.8,  max: 2, air: 5.2, size: 200 },
-        { score: 150,  gap: 2.4,  max: 2, air: 4.6, size: 190 },
-        { score: 400,  gap: 2.0,  max: 3, air: 4.1, size: 180 },
-        { score: 800,  gap: 1.7,  max: 3, air: 3.7, size: 170 },
-        { score: 1400, gap: 1.4,  max: 4, air: 3.3, size: 162 },
-        { score: 2300, gap: 1.2,  max: 4, air: 3.0, size: 156 },
-        { score: 3800, gap: 1.0,  max: 5, air: 2.7, size: 150 },
-        { score: 6000, gap: 0.85, max: 5, air: 2.5, size: 146 }
+        { score: 250,  gap: 2.4,  max: 2, air: 4.6, size: 190 },
+        { score: 700,  gap: 2.0,  max: 3, air: 4.1, size: 180 },
+        { score: 1500, gap: 1.7,  max: 3, air: 3.7, size: 170 },
+        { score: 3000, gap: 1.4,  max: 4, air: 3.3, size: 162 },
+        { score: 6500, gap: 1.2,  max: 4, air: 3.0, size: 156 },
+        { score: 10000, gap: 1.0,  max: 5, air: 2.7, size: 150 },
+        { score: 18000, gap: 0.85, max: 5, air: 2.5, size: 146 }
       ],
       /* 各级共用的物理与规则;写成 [a, b] 的项从 1 级的 a 线性过渡到最高级的 b */
       BASE: {
@@ -103,6 +103,62 @@
       SPRINT: 15,               // 最后 15 秒:冲刺
       BANNER: { TIME: 1.8, Y: 150 },   // "加速啦!"提示:显示时长、位置(画在果冻后面,不遮挡)
       COMBO_Y: 215              // 连击数字的位置(给提示让出顶部)
+    },
+    /* 年龄档(家长设置里三选一;没设时按上次玩的模式推断)。只影响系统替孩子选的字和节奏:宝宝空闲抛、自动抛、果冻雨、找一找出题。
+       孩子自己按键抛出的不受限制。没写的项沿用 AUTO_PICK / AUTO_MODE / FIND 的默认值 */
+    AGE: {
+      DEFAULT: '4-5',
+      LIST: ['2-3', '4-5', '6-7'],
+      '2-3': {
+        KINDS: 'basic',         // 只出字母、数字、空格、回车
+        EXTRA: ['Space', 'Enter'], OTHER_P: 0.1,
+        NO_REPEAT: 2, UNLIT_P: 0.3,
+        BABY_MAX_CHARS: 2,      // 宝宝档同屏整字符上限
+        AUTO_TOP: 2,            // 自动抛速度等级封顶
+        AUTO_MIN_AIR: 5.1,      // 自动抛滞空不低于宝宝档 MIN_AIR
+        SPRINT: false,          // 不要"最后冲刺"(安静结束)
+        FIND_COUNT: 5,          // 找一找每局题数
+        HINT_NOW: true,         // 找一找:一出题目标键就闪烁
+        FIND_DIM: true          // 找一找:把非题库键压暗
+      },
+      '4-5': {
+        KINDS: 'common',        // 字母、数字 + 一小组常见符号;功能键不出
+        EXTRA: ['!', '?', '+', '-', '=', '.', ','], OTHER_P: 0.1,
+        AUTO_TOP: 4, SPRINT: false, FIND_COUNT: 8
+      },
+      '6-7': { KINDS: 'all', AUTO_TOP: 8, SPRINT: true, FIND_COUNT: 10 }
+    },
+    /* 隐形间隔重复(只在找一找里更新熟悉度 fam 0–3;对孩子不可见) */
+    SRS: {
+      MAX: 3,
+      LEARN_P: 0.7,             // 找一找出题:约 70% 取熟悉度 1–2 的和最近答错的,其余取新的(熟悉度 0)
+      REVIEW_P: 0.1,            // 熟悉度 3 的偶尔复习
+      RECENT_MAX: 6,            // "最近答错"最多记 6 个
+      REASK_GAP: [2, 3],        // 本局内答错过的题隔 2–3 题再出一次(每题最多重出一次)
+      AUTO_P: 0.3               // 自动抛、宝宝空闲抛:约 30% 从学习集(熟悉度 1–2)里选
+    },
+    /* 局内事件:同一时间只有一个,和礼物泡泡互斥;找一找不出 */
+    EVENT: {
+      FIRST: 40,                // 每局最早第 40 秒
+      GAP: 30,                  // 两次事件之间至少 30 秒(从上一个结束算起)
+      JITTER: 12,               // 再随机推迟 0–12 秒
+      TAIL: 4,                  // 限时的一局:剩余时间不够"事件时长 + 4 秒"就不开
+      MODES: { rainbow: ['easy', 'normal', 'hard'], count: ['baby', 'easy', 'normal', 'hard', 'auto'] },
+      RAINBOW: {
+        STEP: 0.8,              // 每个键亮 0.8 秒,从左到右依次亮(一行 10 个键约 8 秒)
+        FADE: 0.15,             // 亮起、熄灭的过渡
+        MIN_KEYS: 7,
+        SCORE_K: 2,             // 按中亮着的键抛出的果冻:得分 ×2
+        TRAIL: 18,              // 彩虹尾巴记录的轨迹点数
+        TRAIL_STEP: 14,         // 每走过 14 lu 记一个点(尾巴最长约 250 lu)
+        COLORS: ['#FF5C6C', '#FF9F45', '#FFD166', '#6FDB5A', '#5BC0F8', '#B58CFF']
+      },
+      COUNT: {
+        N: 5, TIME: 12,         // 12 秒内切开 5 个整字符
+        TIME_BABY: 30,          // 宝宝档不显示计时,最长 30 秒
+        SLOT: 46, GAP: 12, DY: 70,   // 格子尺寸、间距、相对连击文字的下移
+        STAY: 1.6               // 结束后格子停留再淡出
+      }
     },
     /* 自动选字(自动抛模式、宝宝档空闲自动抛共用) */
     AUTO_PICK: {
@@ -138,8 +194,9 @@
       SAFE_TIME: 8,             // 开局前 8 秒不出
       COOLDOWN: 12,             // 两次掉落之间至少隔 12 秒(从上一个出现时算起)
       MAX_ON_SCREEN: 1,         // 同屏最多 1 个
-      COMBO_STEP: 5,            // 连击每到 5 的倍数判定一次
-      COMBO_P: [0.5, 0.7, 0.9, 1.0],   // 第 1、2、3 档的概率,第 4 档(连击 20)起 100%
+      COMBO_STEP: 4,            // 连击每到 4 的倍数判定一次
+      OWE_MAX: 1,               // 判定点落在冷却里:记 1 次"欠掉落",冷却结束后下一次整字符切中时补判
+      COMBO_P: [0.5, 0.7, 0.9, 1.0],   // 第 1、2、3 档的概率,第 4 档(连击 16)起 100%
       STREAK_N: 6,              // 连续切中 6 个整字符(第一刀,期间没遗漏、没碰嘭嘭球)判定一次
       STREAK_P: 0.4,
       DIFF_K: { baby: 1.0, easy: 1.2, normal: 1.0, hard: 0.8, auto: 1.0 },   // 各档概率系数(乘完封顶 1)
@@ -204,16 +261,21 @@
     MAX_PARTICLES: 400,
 
     SCORE: {
-      BASE: [10, 6, 4, 3, 2], FLOOR: 1, NEW_CHAR: 20, CRIT_MULT: 2.0,
-      COMBO_MULT: [[20, 2.5], [10, 2.0], [6, 1.5], [3, 1.2], [1, 1.0]],
-      COMBO_SHOW: 3, COMBO_TIERS: [3, 6, 10, 20]
+      BASE: [10, 6, 4, 3, 2], FLOOR: 1, NEW_CHAR: 30, CRIT_MULT: 2.0,      // NEW_CHAR:本局首次切中,吃连击倍率和双倍星
+      COMBO_ROOT_MAX: 3,        // 每个字符对连击数最多贡献 3 次(整字符第一刀 + 2 刀碎片);超出的刀只续连击计时
+      COMBO_MULT: [[12, 2.5], [8, 2.0], [5, 1.5], [3, 1.2], [1, 1.0]],
+      COMBO_SHOW: 3, COMBO_TIERS: [3, 5, 8, 12]
     },
     CRIT: { COOLDOWN: 1.5, MULTI_WINDOW: 0.2, MULTI_ROOTS: 3 },
 
     FIND: {
-      COUNT: 10, MAX_CHARS: 2, COMBO_WINDOW: 2.0, GAP: 1.5, WRONG_GAP: 1.0, DROPS_TO_BABY: 2,
-      REWARD: [{ maxErr: 0, stars: 3, bonus: 50 }, { maxErr: 2, stars: 2, bonus: 30 }, { maxErr: Infinity, stars: 1, bonus: 10 }],
-      W_UNLIT: 3, W_WRONG: 2, W_OTHER: 1
+      COUNT: 10,                // 每局题数的默认值;实际按年龄档 AGE[..].FIND_COUNT(5 / 8 / 10)
+      MAX_CHARS: 2, COMBO_WINDOW: 2.0, GAP: 1.5, WRONG_GAP: 1.0, DROPS_TO_BABY: 2,
+      HINT_ROW: 3,              // 出题 3 秒后:目标所在的那一行柔和发亮
+      HINT_BLINK: 6,            // 出题 6 秒后:目标键闪烁(2–3 岁档一出题就闪)
+      ROW_ALPHA: 0.16,          // 行提示的亮度(缓慢呼吸 ±0.05,周期 2.4 秒)
+      DIM_ALPHA: 0.4,           // 2–3 岁档:非题库键的透明度
+      BONUS: 30, SELF_BONUS: 20 // 每题完成的内部得分;闪烁前自己找到的再加(找一找不显示分数)
     },
     IDLE: { FIRST: 10, REPEAT: 20, MAX: 3, BLINK: 3 },
     REST: { SECONDS: 20, AWAY_RESET: 300 },
@@ -227,7 +289,7 @@
     JUICE: {
       CUT_FLASH: 0.25,          // 整字符第一刀:对应键位点亮(秒)
       SWEEP: 0.6,               // 连击到 SWEEP_COMBOS 或暴击:键盘扫光时长(秒)
-      SWEEP_COMBOS: [6, 10, 20],
+      SWEEP_COMBOS: [5, 8, 12],
       SWEEP_GAP: 1.0,           // 两次扫光的最小间隔(秒)
       CLEAN: { BONUS: 5, STARS: 10, STARS_REDUCED: 4, STAR_R: [10, 13], STAR_V: [130, 170], STAR_LIFE: 0.7, CHAR_SIZE: 44, RISE: 70, DUR: 0.9 },   // “吃干净了”
       GOAL: { NEAR: 3, BEST_RATIO: 0.8, MAX_CAPS: 3 }             // 结算页“下一个小目标”

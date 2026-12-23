@@ -173,9 +173,27 @@
       drawKey(ctx, key, now, o, baseAlpha, false, 0);
     });
     later.forEach(function (key) { drawKey(ctx, key, now, o, baseAlpha, true, 1 + pulseAmp * ph, ph); });
+    if (o.rowGlow && K[o.rowGlow.code] && K[o.rowGlow.code].rect) {
+      var ty = K[o.rowGlow.code].rect.y;
+      drawRowGlow(ctx, now, o, baseAlpha, Object.keys(K).map(function (c) { return K[c] && K[c].rect; }).filter(function (r) { return r && r.y === ty && r.x >= main.x && r.x + r.w <= main.x + main.w; }));
+    }
     drawSpots(ctx, now, baseAlpha);
     ctx.restore();
   };
+  /* 找一找的第二级提示:目标所在的那一行柔和发亮(缓慢呼吸,不闪;减弱动效时静态) */
+  function drawRowGlow(ctx, now, o, baseAlpha, rects) {
+    if (!rects.length) return;
+    var x0 = 1e9, x1 = -1e9, y = rects[0].y, h = rects[0].h, i;
+    for (i = 0; i < rects.length; i++) { x0 = Math.min(x0, rects[i].x); x1 = Math.max(x1, rects[i].x + rects[i].w); }
+    var a = CFG.FIND.ROW_ALPHA * o.rowGlow.k + (o.reduce ? 0 : 0.05 * o.rowGlow.k * Math.sin(now * Math.PI * 2 / 2.4));
+    ctx.save();
+    ctx.globalAlpha = baseAlpha * Math.max(0, a);
+    U.rr(ctx, x0 - 5, y - 5, x1 - x0 + 10, h + 12, 14);
+    ctx.fillStyle = '#FFF3B0'; ctx.fill();
+    ctx.globalAlpha = baseAlpha * Math.min(1, a * 3.2);
+    ctx.lineWidth = 3; ctx.strokeStyle = '#FFF3B0'; ctx.stroke();
+    ctx.restore();
+  }
   function drawCompact(ctx, now, o, baseAlpha) {
     var p = CFG.COMPACT.PANEL, list = getPages()[kb.page], targets = o.target || [], later = [], i;
     U.rr(ctx, p.x, p.y, p.w, p.h, 28);
@@ -190,6 +208,11 @@
       if (isT) later.push(e); else drawKey(ctx, e, now, o, baseAlpha, false, 0);
     }
     for (i = 0; i < later.length; i++) drawKey(ctx, later[i], now, o, baseAlpha, true, 1 + pulseAmp * ph, ph);
+    if (o.rowGlow) {
+      var te = null;
+      for (i = 0; i < list.length; i++) if (!list[i].pageKey && list[i].code === o.rowGlow.code && !!list[i].shiftE === !!o.rowGlow.shift) te = list[i];
+      if (te) drawRowGlow(ctx, now, o, baseAlpha, list.filter(function (e2) { return !e2.pageKey && e2.rect.y === te.rect.y; }).map(function (e2) { return e2.rect; }));
+    }
     drawSpots(ctx, now, baseAlpha);
   }
   function drawSpots(ctx, now, baseAlpha) {
@@ -230,12 +253,18 @@
       }
       if (sink) sink *= U.clamp((now - s.t0) / 0.06, 0, 1);
     }
+    var litK = 0;
+    if (o.lit && o.lit.code === code && !key.pageKey && (!kb.compact || !!key.shiftE === !!o.lit.shift) && !s) {   // 彩虹时刻:当前亮着的键(缓慢亮起、熄灭)
+      litK = o.lit.k;
+      face = U.mix(face, o.lit.color, litK); topLine = false;
+      if (litK > 0.5) txtCol = C.ink;
+    }
     if (key.pageKey) { face = C.keyModDown; txtCol = '#FFFFFF'; topLine = false; }          // 翻页键:醒目的实心底
     if (kb.sticky && key.special === 'shiftTap' && !s) { face = col.main; txtCol = C.ink; glow = col.light; topLine = false; }   // 上档粘滞:Shift 一直亮着
     if (isTarget) { face = col.main; txtCol = C.ink; topLine = false; }
     var rad = key.big ? 16 : 10;
     ctx.save();
-    ctx.globalAlpha = baseAlpha * ((o.dim && !isTarget) ? 0.55 : 1);
+    ctx.globalAlpha = baseAlpha * ((o.dim && !isTarget) ? 0.55 : 1) * ((o.only && !o.only[code] && !key.pageKey && !isTarget) ? CFG.FIND.DIM_ALPHA : 1);   // only:找一找 2–3 岁档把非题库键压暗
     var cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     ctx.translate(cx + dx, cy);
     if (isTarget) ctx.scale(scale, scale);
@@ -252,6 +281,11 @@
     if (txt && (code !== 'Space' || key.showLabel)) {
       ctx.fillStyle = txtCol; ctx.font = labelFont(key, txt);
       ctx.fillText(txt, 0, sink + 1);
+    }
+    if (litK > 0) {
+      ctx.globalAlpha = baseAlpha * litK;
+      U.rr(ctx, x - 3, y - 3, r.w + 6, r.h + 6, rad + 2);
+      ctx.lineWidth = 3; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
     }
     if (isTarget) {
       ctx.globalAlpha = baseAlpha * (0.4 + 0.6 * ph);

@@ -42,7 +42,7 @@
  *   'slice'      切中"啵"。opts.level = 当前连击数(决定音高,>15 不再升高);
  *                opts.size = 碎片相对大小 0–1,省略或 ≥1 表示整字符第一刀,<1 按"碎片的后续刀"
  *                (音量 ×0.7、更短),越小噪声层越亮。自带 45ms 节流。
- *   'combo'      连击跨档(到 3、6、10、20 时调用)。opts.level = 当前连击数。
+ *   'combo'      连击跨档(到 3、5、8、12 时调用)。opts.level = 当前音阶级数(连击期间的刀数)。
  *   'crit'       暴击琶音
  *   'miss'       遗漏"咕咚"
  *   'bomb'       嘭嘭球"噗"
@@ -364,9 +364,8 @@
     },
     slice: function (v, t, o) {
       var level = o.level == null ? 1 : +o.level || 1;
-      // 连击超过 15 级:不再钳死在最高音,而是在最高五级(11–15,C6–A6)里循环;每多循环一轮,2 倍频层加一点量
-      var cycle = 0;
-      if (level > 15) { cycle = Math.floor((level - 11) / 5); level = 11 + (level - 11) % 5; }
+      // 超过 15 级:不钉在最高音上,而是在最高五级(11–15,C6–A6)里循环
+      if (level > 15) level = 11 + (level - 11) % 5;
       var f = scaleFreq(level);                    // 基音最高 A6 = 1760Hz
       var size = o.size == null ? 1 : clamp(o.size, 0, 1);
       var frag = size < 1;
@@ -374,12 +373,13 @@
       var bright = 1 + (1 - size) * 0.5;           // 碎片越小,噪声层越亮
       var sp = o.speed == null ? 0.33 : clamp(+o.speed || 0, 0, 1);   // 刀速 / 暴击速度:越快,"嚓"越亮、越长
       var nDecay = 0.05 + 0.05 * sp;
-      noise(v, 'bandpass', (1800 + 1800 * sp) * bright, t, 0.002, nDecay, 0.10 * vol, { to: 900 * bright, glide: nDecay, q: 1.2 });
-      tone(v, 'sine', f * 1.5, t, 0.003, frag ? 0.12 : 0.18, 0.22 * vol, { to: f, glide: 0.04 });
-      tone(v, 'sine', f * 2, t, 0.003, 0.09, Math.min(0.08, 0.06 + 0.005 * cycle) * vol);   // 两个正弦层合计 ≤ 0.30
+      // 三层名义峰值合计 0.075 + 0.165 + 0.045 = 0.285(≤ 0.30)
+      noise(v, 'bandpass', (1800 + 1800 * sp) * bright, t, 0.002, nDecay, 0.075 * vol, { to: 900 * bright, glide: nDecay, q: 1.2 });
+      tone(v, 'sine', Math.max(f, Math.min(f * 1.5, 1760)), t, 0.003, frag ? 0.12 : 0.18, 0.165 * vol, { to: f, glide: 0.04 });   // 起音的滑音也不超过 1760Hz
+      if (f <= 880) tone(v, 'sine', f * 2, t, 0.003, 0.09, 0.045 * vol);     // 2 倍频泛音:基音超过 880Hz 就不加(避免 1760Hz 以上的高音)
     },
     combo: function (v, t, o) {
-      tone(v, 'triangle', scaleFreq(o.level) * 2, t, 0.005, 0.25, 0.10);
+      tone(v, 'triangle', Math.min(scaleFreq(o.level) * 2, 1760), t, 0.005, 0.25, 0.10);   // 高八度,但不超过 1760Hz
     },
     crit: function (v, t) {
       var seq = [N.C6, N.E6, N.G6, N.C7];

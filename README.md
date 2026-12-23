@@ -56,12 +56,13 @@ The interface and the voice are available in English and Simplified Chinese. The
 - **Press to launch**: the character flies out of its own key on the on-screen keyboard, the key lights up, and its name is read aloud.
 - **Swipe to slice**: the jelly is cut along the direction of the swipe into two real halves, each keeping its part of the character.
 - **Endless slicing**: pieces can be cut again; once small enough they dissolve into sugar dust.
-- **Combos**: quick consecutive slices build a combo, and the sound climbs a pentatonic scale; the faster the swipe, the crisper the slice sounds. At combo 6, 10 and 20, or on a crit, a wave of light sweeps across the keyboard.
+- **Combos**: quick consecutive slices build a combo, and the sound climbs a pentatonic scale; the faster the swipe, the crisper the slice sounds. At combo 5, 8 and 12, or on a crit, a wave of light sweeps across the keyboard. Higher combos multiply the score (×1.2 at 3, ×1.5 at 5, ×2 at 8, ×2.5 at 12); the pieces of one character add to the combo at most 3 times, and further cuts only keep the combo alive.
 - **Crits** (shown as "Super!"): slicing three different characters in one swipe, or a fast swipe through a whole character, doubles the score.
 - **Misses**: a whole character that falls without a single cut counts as a miss; falling pieces do not. In Easy a miss costs no heart (hearts are only lost to Boomballs), in Normal misses are free for the first 30 seconds, and after that, as in Challenge, a miss costs one heart.
 - **All gone!**: slice every piece of a character into sugar dust without letting any piece fall off the screen, and a ring of stars pops with a small bonus.
 - **Boomballs**: sleepy spiky balls mixed in with the characters. They cannot be sliced, and touching one costs a heart. They only puff a little smoke, with no fire and no screen flash.
 - **Power-ups**: combos and streaks of clean slices randomly release a glowing gift bubble; swipe through it to use it. A missed bubble just floats away.
+- **Little events**: from 40 seconds into a round, a short event shows up now and then. Only one runs at a time, and nothing is lost if it is not completed. **Rainbow Time** (Easy, Normal, Hard): one row of keys lights up slowly from left to right; press the key that is lit and its character flies with a rainbow tail and scores ×2 when sliced. **Count to Five** (every mode except Find It): five empty slots appear, each whole character sliced fills one and is counted aloud, and a full row sets off small fireworks.
 - **Word bubbles**: the first slice of a letter pops up a bubble such as A → 🍎 Apple, and when things are calm the game also says "A, Apple" (once per letter per round). The matching key lights up on every hit.
 
 ### Power-ups
@@ -86,7 +87,7 @@ Baby only gets Slow Motion, Big Jellies, Jelly Rain and Fireworks, and Auto gets
 | Easy | 4–5 | Slow, 5 hearts, a few Boomballs; missed jellies cost no hearts |
 | Normal | 5–6 | Medium speed, 3 hearts, the game occasionally launches characters by itself |
 | Hard | 6–7 | Fast, 3 hearts, the game keeps launching characters and speeds up; touching a Boomball ends the round |
-| Find It | 3–7 | Hear "Press A", find and press that key, then slice it; 10 questions per round, with stars for accuracy |
+| Find It | 3–7 | Hear "Press A", find and press that key, then slice it. Hints arrive step by step (first the key's row glows, then the key blinks) and wrong presses cost nothing; finding the key before it blinks earns a ⭐. 5, 8 or 10 questions per round, depending on the age band |
 | Auto | 2–7 | No key presses needed: the game keeps launching and naming characters, and the child just slices. Scored, with eight speed levels: the higher the score, the faster it gets, and it quietly eases off when the child falls behind. No hearts, cannot be lost |
 
 A round lasts 180 seconds in Baby, Easy and Auto.
@@ -96,23 +97,36 @@ A round lasts 180 seconds in Baby, Easy and Auto.
 | Level | Score | Launch interval | On screen | Air time |
 |---|---|---|---|---|
 | 1 | 0 | 2.8 s | 2 | 5.2 s |
-| 2 | 150 | 2.4 s | 2 | 4.6 s |
-| 3 | 400 | 2.0 s | 3 | 4.1 s |
-| 4 | 800 | 1.7 s | 3 | 3.7 s |
-| 5 | 1400 | 1.4 s | 4 | 3.3 s |
-| 6 | 2300 | 1.2 s | 4 | 3.0 s |
-| 7 | 3800 | 1.0 s | 5 | 2.7 s |
-| 8 | 6000 | 0.85 s | 5 | 2.5 s |
+| 2 | 250 | 2.4 s | 2 | 4.6 s |
+| 3 | 700 | 2.0 s | 3 | 4.1 s |
+| 4 | 1500 | 1.7 s | 3 | 3.7 s |
+| 5 | 3000 | 1.4 s | 4 | 3.3 s |
+| 6 | 6500 | 1.2 s | 4 | 3.0 s |
+| 7 | 10000 | 1.0 s | 5 | 2.7 s |
+| 8 | 18000 | 0.85 s | 5 | 2.5 s |
 
 - Levelling up gives a short breather and a "Speed up!" banner.
 - Three misses in a row quietly lower the speed by one level (two at most); five hits in a row bring it back. The score is never reduced.
-- The rhythm rises and falls: a few single launches, then a quick burst of two or three neighbouring keys, then a short rest. The first 20 seconds are singles only, and the last 15 seconds are a sprint.
+- The rhythm rises and falls: a few single launches, then a quick burst of two or three neighbouring keys, then a short rest. The first 20 seconds are singles only, and the last 15 seconds are a sprint (ages 6–7 only).
+- The speed level is capped by age band: level 2 for ages 2–3 (with air time never below 5.1 s), level 4 for ages 4–5, level 8 for ages 6–7.
+
+### Age bands
+
+The first row of the parent settings sets the child's age: 2–3, 4–5 or 6–7. Until it is set, the game guesses from the mode played last (Baby → 2–3, Easy or Find It → 4–5, Normal or Hard → 6–7), and a fresh install starts at 4–5. The age band only changes what **the game itself launches and asks**; keys the child presses are never restricted.
+
+| Age band | Characters the game launches and asks | Top Auto level | Find It questions |
+|---|---|---|---|
+| 2–3 | Letters, digits, Space, Enter | 2 | 5; the target key blinks from the start and keys outside the pool are dimmed |
+| 4–5 | Letters, digits and a few common symbols (! ? + - = . ,) | 4 | 8 |
+| 6–7 | Everything | 8 | 10 |
+
+Find It quietly remembers how familiar each character is: a character that was missed comes back two or three questions later and is reviewed first in the next round, and Auto mode and Baby's idle launches pick characters still being learned a little more often. None of this is shown to the child.
 
 ## Other features
 
 - **Jelly Book**: a collection of 77 letters, digits, symbols and function keys. Each one lights up once sliced and shows its pronunciation, word and key position.
 - **Voice**: pre-generated clips in a girl's voice. In English mode everything is read in English; in Chinese mode letters are read by their English names while digits, symbols and prompts are read in Chinese.
-- **Parent settings**: language, volume, background music, reduced motion, break reminders and more. Entering settings and leaving a round require a long press, so children do not trigger them by accident.
+- **Parent settings**: the child's age, language, volume, background music, reduced motion, break reminders and more. Entering settings and leaving a round require a long press, so children do not trigger them by accident.
 - **Easy on the eyes**: dark background and no full-screen flashing; after a period of accumulated play, a break reminder appears at the end of a round.
 - **Next little goal**: the result screen suggests one small goal for the next round (for example "Find 7 9 to light up all the Numbers!"), and each mode card on the main menu shows your best result.
 - **Saved progress**: the Jelly Book, high scores and settings are stored locally in the browser.
